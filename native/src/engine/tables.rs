@@ -129,6 +129,29 @@ const CHORDS: [Chord; 18] = [
 ];
 
 const KEY_SCALE: [i32; 7] = [0, 2, 3, 5, 7, 8, 10];
+
+/// A note as a degree of the natural minor on `key` (a pitch class) and how far above that degree it is.
+fn key_degree(note: f64, key: f64) -> (i32, f64) {
+    let rel = note - key;
+    let oct = (rel / 12.0).floor();
+    let pc = rel - oct * 12.0;
+    let mut d = KEY_SCALE.len() - 1;
+    while KEY_SCALE[d] as f64 > pc {
+        d -= 1;
+    }
+    (oct as i32 * 7 + d as i32, pc - KEY_SCALE[d] as f64)
+}
+
+/// The ARP's SOURCE pattern moved in key: `note`, written from `from`, played from `to`: each moves
+/// by as many degrees of the natural minor on `key` as `to` is from `from` (notes off the scale
+/// keep their distance above their degree; so does `to`), so playing `from` plays it as written.
+pub fn key_transpose(note: f64, from: f64, to: f64, key: f64) -> f64 {
+    let (dn, rn) = key_degree(note, key);
+    let (df, rf) = key_degree(from, key);
+    let (dt, rt) = key_degree(to, key);
+    let d = dn + dt - df;
+    key + 12.0 * d.div_euclid(7) as f64 + KEY_SCALE[d.rem_euclid(7) as usize] as f64 + rn + rt - rf
+}
 const STACK_RANK: [usize; 6] = [0, 2, 1, 3, 4, 5];
 
 fn tone_rank(interval: i32) -> i32 {

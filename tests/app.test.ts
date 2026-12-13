@@ -1,4 +1,5 @@
 // The App (UI controller) driven through its ControlSurface events, with a stand-in panel.
+import { ARP_PRESETS, defaultArp } from '../src/engine/arp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/ui/App';
 import { createDefaultProject } from '../src/engine/defaultProject';
@@ -2268,7 +2269,38 @@ describe('ARP key', () => {
     expect(app.project.channels[0].arp?.on).toBe(true);
     expect(app.arpOpen).toBe(false);
     const back = fromStored(JSON.parse(JSON.stringify(toStored(app.project))))!;
-    expect(back.channels[0].arp).toEqual({ on: true, mode: 1, rate: 3, oct: 0 });
+    expect(back.channels[0].arp).toEqual({ ...defaultArp(), on: true, mode: 1 });
+  });
+
+  it('the ARP view: ON / LATCH switches, SOURCE sets ROOT to its pattern, PRESET, and STRIP = its rhythm', () => {
+    const { app, tap, sent, emit } = makeApp();
+    tap('ch5');
+    tap('fx3');
+    const t = () => (app as unknown as { targets: ({ label: string; spec: { switch?: boolean } } | null)[] }).targets;
+    expect(t()[7]?.spec.switch).toBe(true);
+    expect(t()[15]?.label).toBe('LATCH');
+    emit({ type: 'knob', id: 'k8', value: 1 }); // ON
+    expect(app.project.channels[4].arp?.on).toBe(true);
+    emit({ type: 'knob', id: 'k16', value: 1 }); // LATCH
+    expect(sent.some((m) => m.type === 'setArp' && m.channel === 4 && m.id === 'latch' && m.value === 1)).toBe(true);
+    // SOURCE B: ROOT = pattern B's first note.
+    const b = app.project.channels[4].patterns[1];
+    b.steps[2] = { ...b.steps[2], active: true, note: 41 };
+    emit({ type: 'knob', id: 'k4', value: 2 / 8 });
+    expect(app.project.channels[4].arp?.src).toBe(2);
+    expect(app.project.channels[4].arp?.root).toBe(41);
+    // PRESET: OFFBEAT's rhythm and GATE.
+    emit({ type: 'knob', id: 'k7', value: ARP_PRESETS.findIndex((p) => p.name === 'OFFBEAT') / (ARP_PRESETS.length - 1) });
+    expect(app.project.channels[4].arp?.steps).toBe(0xaaaa);
+    expect(app.project.channels[4].arp?.gate).toBe(50);
+    // STRIP: the rhythm on the strip; a tap = a step on / off.
+    tap('view');
+    tap('step2');
+    expect(app.project.channels[4].arp?.steps).toBe(0xaaa8);
+    expect(sent.some((m) => m.type === 'setArp' && m.id === 'steps' && m.value === 0xaaa8)).toBe(true);
+    tap('fx3'); // the view closed: the strip is the track's again
+    tap('view');
+    expect(app.project.channels[4].arp?.steps).toBe(0xaaa8);
   });
 
   it('the ARP view and a bus view replace each other', () => {

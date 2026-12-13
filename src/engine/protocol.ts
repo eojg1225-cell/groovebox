@@ -71,8 +71,8 @@ export type MainToWorklet =
   | { type: 'setLfo'; channel: number; id: LfoId; value: number }
   /** Put a track on / off its LFO. */
   | { type: 'setLfoTrack'; channel: number; on: boolean }
-  /** A track's ARP (engine/arp.ts): on (0 / 1), or MODE / RATE / OCT (option indices). */
-  | { type: 'setArp'; channel: number; id: ArpId | 'on'; value: number }
+  /** A track's ARP (engine/arp.ts): ON / LATCH (0 / 1), MODE / RATE / OCT / ACCENT / SOURCE / ROOT (option indices), GATE (%), the rhythm `steps` (16 bits). */
+  | { type: 'setArp'; channel: number; id: ArpId; value: number }
   /** ROLL held (PLAY / DESIGN, drum tracks): the track repeats at ROLL RATE until released. */
   | { type: 'holdRoll'; channel: number; on: boolean; note: number }
   /**

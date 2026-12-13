@@ -412,10 +412,16 @@ pub static LFO_PARAMS: [Spec; 15] = [
     Spec { id: "invert", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
     Spec { id: "lock", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
 ];
-pub static ARP_PARAMS: [Spec; 3] = [
-    Spec { id: "mode", min: 0.0, max: 6.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 7, coarse: true },
+pub static ARP_PARAMS: [Spec; 9] = [
+    Spec { id: "mode", min: 0.0, max: 7.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 8, coarse: true },
     Spec { id: "rate", min: 0.0, max: 5.0, default: 3.0, curve: Curve::Linear, power: 2.0, options: 6, coarse: true },
     Spec { id: "oct", min: 0.0, max: 2.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 3, coarse: true },
+    Spec { id: "gate", min: 5.0, max: 100.0, default: 100.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "accent", min: 0.0, max: 7.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 8, coarse: true },
+    Spec { id: "src", min: 0.0, max: 8.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 9, coarse: true },
+    Spec { id: "root", min: 0.0, max: 127.0, default: 45.0, curve: Curve::Linear, power: 2.0, options: 128, coarse: true },
+    Spec { id: "on", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
+    Spec { id: "latch", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
 ];
 
 /// A live macro's targets: (param id, amount, top).

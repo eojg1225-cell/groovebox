@@ -463,7 +463,24 @@ pub struct Engine {
     arp_vel: [f32; NC],
     arp_index: [i32; NC],
     arp_at: [f64; NC],
-    arp_note: [f32; NC],
+    /// The notes the ARP is sounding (a pattern step's chord on PAD / PLUCK), `arp_n` of them.
+    arp_notes: [[f32; STEP_NOTES]; NC],
+    arp_n: [u8; NC],
+    /// GATE (of a RATE step, 0.05-1), ACCENT (every n-th note, 0 = off), SOURCE (0 = the chord,
+    /// 1-8 = pattern A-H), ROOT (the note a SOURCE pattern plays as written from), LATCH, the
+    /// rhythm (bit i = the i-th of 16 ARP steps plays).
+    arp_gate: [f32; NC],
+    arp_accent: [u8; NC],
+    arp_src: [u8; NC],
+    arp_base: [f32; NC],
+    arp_latch: [u8; NC],
+    arp_mask: [u16; NC],
+    /// ARP steps since it started, notes it has played (ACCENT), the SOURCE pattern's step,
+    /// frames until its notes end (GATE; infinite = none pending).
+    arp_tick: [u32; NC],
+    arp_count: [u32; NC],
+    arp_pos: [i32; NC],
+    arp_off: [f64; NC],
     arp_noise: Noise,
     scratch_l: [f32; CHUNK],
     scratch_r: [f32; CHUNK],
@@ -711,7 +728,18 @@ impl Engine {
             arp_vel: [0.0; NC],
             arp_index: [0; NC],
             arp_at: [0.0; NC],
-            arp_note: [-1.0; NC],
+            arp_notes: [[0.0; STEP_NOTES]; NC],
+            arp_n: [0; NC],
+            arp_gate: [1.0; NC],
+            arp_accent: [0; NC],
+            arp_src: [0; NC],
+            arp_base: [45.0; NC],
+            arp_latch: [0; NC],
+            arp_mask: [0xffff; NC],
+            arp_tick: [0; NC],
+            arp_count: [0; NC],
+            arp_pos: [0; NC],
+            arp_off: [f64::INFINITY; NC],
             arp_noise: Noise::new(0xa29),
             scratch_l: [0.0; CHUNK],
             scratch_r: [0.0; CHUNK],
@@ -1101,14 +1129,11 @@ impl Engine {
                 }
             }
             let arp = c.get("arp").filter(|a| !a.is_null());
-            let (on, mode, rate, oct) = match arp {
-                Some(a) => (truthy(a, "on"), num_or(a, "mode", 0.0), num_or(a, "rate", 3.0), num_or(a, "oct", 0.0)),
-                None => (false, 0.0, 3.0, 0.0),
-            };
-            self.set_arp(ch, "on", on as u8 as f64);
-            self.set_arp(ch, "mode", mode);
-            self.set_arp(ch, "rate", rate);
-            self.set_arp(ch, "oct", oct);
+            let get = |id: &str, d: f64| arp.map_or(d, |a| num_or(a, id, d));
+            self.set_arp(ch, "on", arp.is_some_and(|a| truthy(a, "on")) as u8 as f64);
+            for (id, d) in [("mode", 0.0), ("rate", 3.0), ("oct", 0.0), ("gate", 100.0), ("accent", 0.0), ("src", 0.0), ("root", 45.0), ("latch", 0.0), ("steps", 65535.0)] {
+                self.set_arp(ch, id, get(id, d));
+            }
             let volume = num_or(c, "volume", 0.8);
             let pan = num_or(c, "pan", 0.0);
             self.set_mix(ch, "volume", volume);

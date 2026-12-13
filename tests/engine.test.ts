@@ -2099,6 +2099,92 @@ describe('PLUCK and ARP', () => {
   });
 
 
+  const arpEngine = (set: Record<string, number>, pattern?: number[], ch = 7) => {
+    const p = kickProject([], { bpm: 120 });
+    if (pattern) {
+      const pat = p.channels[ch].patterns[1];
+      pattern.forEach((n, i) => { if (n >= 0) Object.assign(pat.steps[i], { active: true, note: n }); });
+      pat.length = pattern.length;
+    }
+    const e = engineWith(p);
+    for (const [id, value] of Object.entries({ on: 1, mode: 1, rate: 3, oct: 0, ...set })) e.handleMessage({ type: 'setArp', channel: ch, id: id as 'on', value });
+    const played: number[] = [];
+    e.watchNotes(ch, (n) => played.push(n));
+    return { e, played };
+  };
+
+  it('UP&DN plays the top and bottom notes twice', () => {
+    const { e, played } = arpEngine({ mode: 7 });
+    e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+    render(e, 0.95);
+    // PLUCK's chord off: the note over 1 OCT is one note, so give it a chord.
+    expect(played.length).toBeGreaterThan(4);
+    const t = arpEngine({ mode: 7, oct: 2 });
+    t.e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+    render(t.e, 0.95);
+    expect(t.played.slice(0, 7).map((n) => n - 48)).toEqual([0, 12, 24, 24, 12, 0, 0]);
+  });
+
+  it('SOURCE plays a pattern moved in key from ROOT, and a new key moves it without restarting', () => {
+    // Pattern B: C3 E3 G3 B3 (A minor: C D E F G A B), ROOT C3.
+    const { e, played } = arpEngine({ src: 2, root: 48 }, [48, 52, 55, 59]);
+    e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+    render(e, 0.49); // four ARP steps at 1/16
+    expect(played.slice(0, 4)).toEqual([48, 52, 55, 59]); // ROOT's own note: as written
+    // D3 held legato: one scale step up (D F A C), in time: the pattern carries on at its 1st step.
+    e.handleMessage({ type: 'trigger', channel: 7, note: 50, velocity: 0.8 });
+    render(e, 0.5);
+    expect(played.slice(4, 8)).toEqual([50, 53, 57, 60]);
+    // Empty steps are rests; a pattern of no notes plays nothing.
+    const r = arpEngine({ src: 2, root: 48 }, [48, -1, -1, 55]);
+    r.e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+    render(r.e, 0.49);
+    expect(r.played).toEqual([48, 55]);
+  });
+
+  it('LATCH keeps the ARP playing after the key is let go, until it is switched off', () => {
+    const { e, played } = arpEngine({ latch: 1 });
+    e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+    render(e, 0.2);
+    e.handleMessage({ type: 'release', channel: 7, note: 48 });
+    const at = played.length;
+    render(e, 0.5);
+    expect(played.length).toBeGreaterThan(at + 2);
+    e.handleMessage({ type: 'setArp', channel: 7, id: 'latch', value: 0 });
+    const off = played.length;
+    render(e, 0.5);
+    expect(played.length).toBe(off);
+  });
+
+  it('the rhythm plays only its steps; GATE shortens the notes; ACCENT accents every n-th', () => {
+    const count = (steps: number) => {
+      const { e, played } = arpEngine({ steps });
+      e.handleMessage({ type: 'trigger', channel: 7, note: 48, velocity: 0.8 });
+      render(e, 1.99); // 16 ARP steps
+      return played.length;
+    };
+    expect(count(0xffff)).toBe(16);
+    expect(count(0x5555)).toBe(8);
+    expect(count(0x0001)).toBe(1);
+    // GATE: the second half of each step is quieter at 20 %.
+    const late = (gate: number, ch = 6) => {
+      const { e } = arpEngine({ gate }, undefined, ch);
+      e.handleMessage({ type: 'trigger', channel: ch, note: 48, velocity: 0.8 });
+      const { l } = render(e, 0.75);
+      let sum = 0;
+      for (let k = 1; k < 6; k++) for (let i = 0; i < 2000; i++) sum += l[k * 6000 + 3800 + i] ** 2;
+      return sum;
+    };
+    expect(late(20)).toBeLessThan(late(100) * 0.5);
+    // ACCENT: the first note is accented, so a soft key's first hit is louder.
+    const first = (accent: number) => {
+      const { e } = arpEngine({ accent }, undefined, 0);
+      e.handleMessage({ type: 'trigger', channel: 0, note: 36, velocity: 0.45 });
+      return stats(render(e, 0.1).l).peak;
+    };
+    expect(first(1)).toBeGreaterThan(first(0) * 1.3);
+  });
+
   it('ARP plays only when on and its MODE is not OFF; on any track', () => {
     const count = (on: number, mode: number, ch: number) => {
       const p = kickProject([], { bpm: 120 });

@@ -76,7 +76,7 @@ import type { CopyView, DesignView, FunctionView, LaneCell, LiveView, MenuView, 
 import { STRIP_MAX_BARS, clipAt, clipRows, patternBars, placeClip, rowOfBar, songBars, songClips, type Clip } from './songClips';
 import { CELLS_PER_BAR, parseAutoKey, valueAt } from '../engine/automation';
 import { UNDO_DEPTH, changes, restore, snapshot, type HistoryEntry } from './history';
-import { ARP_MODES, ARP_PARAMS, defaultArp, type ArpId } from '../engine/arp';
+import { ARP_LAYOUT, ARP_MODES, ARP_PARAMS, ARP_PRESETS, ARP_PRESET_SPEC, ARP_SOURCES, defaultArp, type ArpId, type ArpState } from '../engine/arp';
 import { SATURATIONS, THEMES, applyTheme, fxColour, inkOf, neutralColour, trackColour, type Look } from './colours';
 
 type Mode = 'record' | 'play' | 'design';
@@ -400,6 +400,8 @@ export class App {
   private fxView = 0;
   /** FUNC + ARP: the selected track's ARP knobs on screen. */
   private arpView = false;
+  /** STRIP in the ARP view: the strip is the ARP's rhythm (while the view is open). */
+  private arpRhythm = false;
   /**
    * STEP EDIT (RECORD, stopped): the strip shows the selected track's steps for locking knob
    * values on them; a step is always primed (yellow), ◀ ▶ / taps move it while nothing waits.
@@ -849,6 +851,35 @@ export class App {
   /** The ARP view open (FUNC + ARP): knobs and screen show the selected track's ARP. */
   get arpOpen(): boolean {
     return this.arpView && !this.songGrid;
+  }
+
+  /** The strip shows the ARP's rhythm (STRIP in the ARP view). */
+  private get arpSteps(): boolean {
+    return this.arpRhythm && this.arpOpen && !this.menu && !this.projMenu;
+  }
+
+  /** A strip tap on the ARP's rhythm: that step on / off. */
+  private arpStepTap(button: number): void {
+    const c = this.channel;
+    const a = { ...(c.arp ?? defaultArp()) };
+    a.steps ^= 1 << button;
+    c.arp = a;
+    this.send({ type: 'setArp', channel: this.selected, id: 'steps', value: a.steps });
+    this.flash(`ARP STEP ${button + 1} ${a.steps & (1 << button) ? 'ON' : 'OFF'}`);
+    this.save();
+  }
+
+  /** The strip as the ARP's rhythm: lit (in the second colour) = the step plays. */
+  private updateArpStrip(): void {
+    const steps = (this.channel.arp ?? defaultArp()).steps;
+    for (let i = 0; i < STEP_BUTTONS; i++) {
+      const id = `step${i + 1}`;
+      this.panel.setButtonText(id, String(i + 1));
+      this.panel.setButtonFlag(id, 'lit', (steps & (1 << i)) !== 0);
+      this.panel.setButtonFlag(id, 'job', true);
+      for (const f of ['note', 'black', 'accent', 'ghost', 'head', 'off', 'ring', 'rest', 'tie', 'skip', 'cursor']) this.panel.setButtonFlag(id, f, false);
+      this.panel.setLed(i, '');
+    }
   }
 
   /** RECORD / PLAY with a bus open: knobs and screen show that bus. */
@@ -2012,6 +2043,13 @@ export class App {
     } else if (id === 'cur-' || id === 'cur+') {
       this.moveCursor(id === 'cur+' ? 1 : -1);
       this.previewCursor();
+    } else if (id === 'view' && this.arpOpen) {
+      // STRIP in the ARP view: the strip shows the ARP's rhythm (16 steps, a tap = on / off).
+      this.leaveStepEdit();
+      this.entry = null;
+      this.stroke = null;
+      this.arpRhythm = !this.arpRhythm;
+      this.flash(this.arpRhythm ? 'ARP RHYTHM: TAP A STEP = ON / OFF' : 'ARP RHYTHM OFF');
     } else if (id === 'view') {
       // STRIP: the selected track's strip shows keys / steps (every mode; held notes let go first).
       const ch = this.selected;
@@ -2123,27 +2161,50 @@ export class App {
     arp.on = !arp.on;
     this.send({ type: 'setArp', channel: this.selected, id: 'on', value: arp.on ? 1 : 0 });
     this.save();
-    this.flash(!arp.on ? 'ARP OFF' : arp.mode === 0 ? 'ARP ON, MODE OFF' : `ARP ON: ${ARP_MODES[arp.mode]}`);
+    this.flash(!arp.on ? 'ARP OFF' : arp.src ? `ARP ON: PATTERN ${ARP_SOURCES[arp.src]}` : arp.mode === 0 ? 'ARP ON, MODE OFF' : `ARP ON: ${ARP_MODES[arp.mode]}`);
   }
 
-  /** The ARP view: the selected track's ARP MODE / RATE / OCT. */
+  /** The ARP view: the selected track's ARP knobs and its ON / LATCH switches (ARP_LAYOUT). */
   private arpTargets(): (KnobTarget | null)[] {
     const ch = this.selected;
     const c = this.channel;
-    const out: (KnobTarget | null)[] = new Array(KNOB_COUNT).fill(null);
-    ARP_PARAMS.forEach((spec, i) => {
-      const id = spec.id as ArpId;
-      out[i] = {
+    const arp = () => c.arp ?? defaultArp();
+    const put = (id: ArpId, v: number) => {
+      c.arp = { ...arp(), [id]: id === 'on' ? v > 0 : v };
+      this.send({ type: 'setArp', channel: ch, id, value: v });
+    };
+    const num = (a: ArpState, id: ArpId) => (id === 'on' ? (a.on ? 1 : 0) : a[id]);
+    return ARP_LAYOUT.map((id): KnobTarget | null => {
+      if (id === 'preset') {
+        return {
+          label: 'ARP PRESET', spec: ARP_PRESET_SPEC, channel: ch, key: `${ch}:arp:preset`,
+          get: () => arp().preset,
+          base: () => (this.savedChannel(ch)?.arp ?? defaultArp()).preset,
+          set: (v) => {
+            const n = Math.round(v);
+            const p = ARP_PRESETS[n];
+            for (const [k, x] of Object.entries(p.set)) put(k as ArpId, x as number);
+            c.arp = { ...arp(), preset: n };
+          },
+        };
+      }
+      const spec = id && ARP_PARAMS.find((p) => p.id === id);
+      if (!id || !spec) return null;
+      return {
         label: spec.name, spec, channel: ch, key: `${ch}:arp:${id}`, auto: { key: `a:${ch}:${id}` },
-        get: () => (c.arp ?? defaultArp())[id],
-        base: () => (this.savedChannel(ch)?.arp ?? defaultArp())[id],
+        get: () => num(arp(), id),
+        base: () => num(this.savedChannel(ch)?.arp ?? defaultArp(), id),
         set: (v) => {
-          c.arp = { ...(c.arp ?? defaultArp()), [id]: Math.round(v) };
-          this.send({ type: 'setArp', channel: ch, id, value: Math.round(v) });
+          const x = id === 'gate' ? v : Math.round(v);
+          put(id, x);
+          // A SOURCE pattern: ROOT = its first note, so its own key plays it as written.
+          if (id === 'src' && x > 0) {
+            const first = c.patterns[x - 1]?.steps.find((s) => s.active);
+            if (first) put('root', first.note);
+          }
         },
       };
     });
-    return out;
   }
 
   /**
@@ -2571,6 +2632,10 @@ export class App {
   }
 
   private onStrip(button: number): void {
+    if (this.arpSteps) {
+      this.arpStepTap(button);
+      return;
+    }
     if (this.autoSteps) {
       this.autoStripTap(button);
       return;
@@ -5099,8 +5164,8 @@ export class App {
     this.panel.setButtonLit('scale', this.scaleHeld);
     // STRIP: keys / steps on the strip, the selected track's (RECORD); lit = not its type's own.
     this.panel.setButtonEnabled('view', !this.song);
-    this.panel.setButtonText('view', `STRIP<small>${this.stripSteps() ? 'STEPS' : 'KEYS'}</small>`);
-    this.panel.setButtonLit('view', this.stripFlip[this.selected]);
+    this.panel.setButtonText('view', `STRIP<small>${this.arpOpen ? 'RHYTHM' : this.stripSteps() ? 'STEPS' : 'KEYS'}</small>`);
+    this.panel.setButtonLit('view', this.arpOpen ? this.arpSteps : this.stripFlip[this.selected]);
     // STEP EDIT: any JAM mode, on the pattern it was primed on (else it starts over there).
     if (this.stepEdit && this.song) this.leaveStepEdit();
     if (this.stepEdit && !this.waiting && (this.primed?.pattern?.ch !== this.selected || this.primed.pattern.p !== this.channel.activePattern)) {
@@ -5162,7 +5227,7 @@ export class App {
   updateFrame(now: number): void {
     this.stepGlides(now);
     // STEPS lights its steps in the second colour (keys doing another job); every other strip view clears it.
-    if (!this.stepsMode) for (let i = 1; i <= STEP_BUTTONS; i++) this.panel.setButtonFlag(`step${i}`, 'job', false);
+    if (!this.stepsMode && !this.arpSteps) for (let i = 1; i <= STEP_BUTTONS; i++) this.panel.setButtonFlag(`step${i}`, 'job', false);
     // Playing: knobs with locks follow them.
     if (this.playing) this.targets.forEach((t, i) => { if (t?.heard) this.panel.setKnob(`k${i + 1}`, toNorm(t.spec, t.get())); });
     if (this.projMenu) {
@@ -5175,6 +5240,10 @@ export class App {
     }
     if (this.autoSteps) {
       this.updateAutoStrip();
+      return;
+    }
+    if (this.arpSteps) {
+      this.updateArpStrip();
       return;
     }
     if (this.stepEdit && !this.scaleKeys) {
@@ -5381,6 +5450,7 @@ export class App {
         ? { title: 'CHOOSE KEY', sub: this.scaleName(), message }
         : { title: 'CHOOSE NOTE', sub: this.stepEdit && this.primedNote() >= 0 ? 'THE PRIMED NOTE' : `KEYS FROM ${noteName(this.keyNote(this.selected, 0))}`, message };
     }
+    if (this.arpSteps) return { title: 'ARP RHYTHM', sub: `${this.kindName(this.channel)}: TAP A STEP`, message };
     if (this.barsMode) return { title: 'ADD/REMOVE BARS', sub: '', keys: keys((ch) => ch < this.pageCount()), message };
     if (this.stepsMode) {
       const pages = this.pageCount();
@@ -5537,7 +5607,7 @@ export class App {
       page: 0,
       slots: this.slots(),
       touchedSlot: this.touchedKnob,
-      liveLabel: !arp.on ? 'ARP OFF' : arp.mode === 0 ? 'ON, MODE OFF' : `ARP ON ${ARP_MODES[arp.mode]}`,
+      liveLabel: !arp.on ? 'ARP OFF' : arp.mode === 0 && !arp.src ? 'ON, MODE OFF' : `ARP ON ${arp.src ? `PATTERN ${ARP_SOURCES[arp.src]}` : ARP_MODES[arp.mode]}${arp.latch ? ' LATCH' : ''}`,
       chordLabel: 'ARP = ON/OFF',
       peak: audio.peak,
       footerRight: f.text,

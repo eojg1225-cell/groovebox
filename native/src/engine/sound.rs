@@ -1213,9 +1213,22 @@ impl Engine {
             "on" => self.arp_on[ch] = (v > 0.0) as u8,
             "mode" => self.arp_set[ch] = u8w(v),
             "rate" => self.arp_steps[ch] = (if (v as usize) < ARP_STEPS.len() { ARP_STEPS[v as usize] } else { 1.0 }) as f32,
-            _ => self.arp_oct[ch] = u8w((v + 1.0).min(3.0)),
+            "oct" => self.arp_oct[ch] = u8w((v + 1.0).min(3.0)),
+            "gate" => self.arp_gate[ch] = (value / 100.0).clamp(0.05, 1.0) as f32,
+            "accent" => self.arp_accent[ch] = u8w(v.min(8.0)),
+            "src" => self.arp_src[ch] = u8w(v.min(NUM_PATTERNS as f64)),
+            "root" => self.arp_base[ch] = v.min(127.0) as f32,
+            "latch" => {
+                self.arp_latch[ch] = (v > 0.0) as u8;
+                if v <= 0.0 && self.arp_held[ch] != 0 {
+                    self.stop_arp(ch);
+                }
+            }
+            "steps" => self.arp_mask[ch] = v.min(65535.0) as u16,
+            _ => {}
         }
-        self.arp_mode[ch] = if self.arp_on[ch] != 0 { self.arp_set[ch] } else { 0 };
+        // A SOURCE pattern plays whatever MODE says (MODE steps through the chord).
+        self.arp_mode[ch] = if self.arp_on[ch] == 0 { 0 } else if self.arp_src[ch] > 0 { self.arp_set[ch].max(1) } else { self.arp_set[ch] };
         if self.arp_mode[ch] == 0 && self.arp_held[ch] != 0 {
             self.stop_arp(ch);
         }

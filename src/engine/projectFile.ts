@@ -7,7 +7,7 @@
  * migrations for v1 - v39 were retired, see docs/HISTORY.md) still loads its notes, mix
  * and FX, but its sounds are taken as stored and may differ (isOldFormat).
  */
-import { ARP_MODES, ARP_RATES, defaultArp } from './arp';
+import { ARP_MODES, ARP_PRESETS, ARP_RATES, ARP_SOURCES, defaultArp, type ArpState } from './arp';
 import {
   CLIP_ENTRY, FILL_STEPS, GLIDE_STEPS, MAX_STEPS, NUM_CHANNELS, NUM_PATTERNS, PROJECT_VERSION, SETTING_KEYS, SONG_MAX_BARS, SONG_MAX_ROWS, STEP_NOTES,
   clonePatch, compactEntry, dropTiedRests, emptyPattern, initPatterns, patchOf,
@@ -168,7 +168,7 @@ interface StoredChannel {
   /** v99: the track's own LFO (before, the project's `lfo`, shared). */
   lfo?: LfoState;
   /** v55: ARP (on, mode, rate, oct); absent = off. */
-  arp?: { on: boolean; mode: number; rate: number; oct: number };
+  arp?: Partial<ArpState>;
   mute: boolean;
   activePattern: number;
   patterns: StoredPattern[];
@@ -266,7 +266,7 @@ export function toStored(p: Project): StoredProject {
       midCut: c.midCut,
       lfoOn: c.lfoOn,
       lfo: { ...c.lfo },
-      ...(c.arp && (c.arp.on || c.arp.mode || c.arp.rate !== defaultArp().rate || c.arp.oct) ? { arp: { ...c.arp } } : {}),
+      ...(c.arp && JSON.stringify(c.arp) !== JSON.stringify(defaultArp()) ? { arp: { ...c.arp } } : {}),
       mute: c.mute,
       activePattern: c.activePattern,
       patterns: c.patterns.map((pat, p) => storePattern(c, pat, p)),
@@ -1239,6 +1239,13 @@ function readChannel(src: Obj, ch: ChannelState, version: number): void {
       mode: Math.round(num(a.mode, d.mode, 0, ARP_MODES.length - 1)),
       rate: Math.round(num(a.rate, d.rate, 0, ARP_RATES.length - 1)),
       oct: Math.round(num(a.oct, d.oct, 0, 2)),
+      gate: num(a.gate, d.gate, 5, 100),
+      accent: Math.round(num(a.accent, d.accent, 0, 7)),
+      src: Math.round(num(a.src, d.src, 0, ARP_SOURCES.length - 1)),
+      root: Math.round(num(a.root, d.root, 0, 127)),
+      latch: a.latch === 1 ? 1 : 0,
+      steps: Math.round(num(a.steps, d.steps, 0, 0xffff)),
+      preset: Math.round(num(a.preset, d.preset, 0, ARP_PRESETS.length - 1)),
     };
   }
   ch.volume = num(src.volume, ch.volume, 0, 1);

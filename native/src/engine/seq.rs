@@ -39,12 +39,18 @@ impl Engine {
                 if self.arp_held[ch] == 0 {
                     continue;
                 }
+                if self.arp_off[ch] <= 0.0 {
+                    self.arp_release(ch);
+                }
                 if self.arp_at[ch] <= 0.0 {
                     self.arp_step(ch);
                 }
                 let a = self.arp_at[ch].ceil();
                 if a < n {
                     n = a;
+                }
+                if self.arp_off[ch].ceil() < n {
+                    n = self.arp_off[ch].ceil();
                 }
             }
             if n < 1.0 {
@@ -147,6 +153,7 @@ impl Engine {
             for ch in 0..NC {
                 if self.arp_held[ch] != 0 {
                     self.arp_at[ch] -= n;
+                    self.arp_off[ch] -= n;
                 }
             }
             if self.playing {
@@ -915,12 +922,22 @@ impl Engine {
         }
         self.tone_target[ch] = hit_tone_cutoff(velocity) as f32;
         if self.arp_mode[ch] > 0 {
-            self.stop_arp(ch);
-            self.arp_held[ch] = 1;
+            // A running ARP that is latched or plays a pattern keeps its place and takes the new
+            // note (as its root: the pattern moves with it); otherwise it starts afresh.
+            let running = self.arp_held[ch] != 0 && (self.arp_latch[ch] != 0 || self.arp_src[ch] > 0);
+            if !running {
+                self.stop_arp(ch);
+                self.arp_held[ch] = 1;
+                self.arp_index[ch] = 0;
+                self.arp_tick[ch] = 0;
+                self.arp_count[ch] = 0;
+                self.arp_pos[ch] = 0;
+            }
             self.arp_root[ch] = note as f32;
             self.arp_vel[ch] = velocity as f32;
-            self.arp_index[ch] = 0;
-            self.arp_step(ch);
+            if !running {
+                self.arp_step(ch);
+            }
         } else {
             let v = *self.chords.voicing(self.chord[ch] as usize, self.notes[ch] as usize, note, self.scale_root[ch] as f64);
             if let Some(inst) = self.inst(ch) {
@@ -1082,58 +1099,115 @@ impl Engine {
         self.kick_hit(ch);
     }
 
+    /// One ARP step: the notes still sounding end, then (if the rhythm plays this step) the next
+    /// chord tone, or the SOURCE pattern's next step moved to the held note in the track's key.
     fn arp_step(&mut self, ch: usize) {
         if self.current[ch].is_none() {
             return;
         }
-        if self.arp_note[ch] >= 0.0 {
-            let n = self.arp_note[ch] as f64;
-            if let Some(i) = self.inst(ch) {
-                i.note_off(n);
-            }
+        self.arp_release(ch);
+        let step_len = self.arp_steps[ch] as f64 * (60.0 / self.bpm / 4.0) * self.sample_rate;
+        let start = self.arp_at[ch];
+        self.arp_at[ch] += step_len;
+        let tick = self.arp_tick[ch];
+        self.arp_tick[ch] = tick.wrapping_add(1);
+        if self.arp_mask[ch] & (1 << (tick % 16)) == 0 {
+            return;
         }
         let root = self.arp_root[ch] as f64;
-        let v = *self.chords.voicing(self.chord[ch] as usize, self.notes[ch] as usize, root, self.scale_root[ch] as f64);
-        let mode = self.arp_mode[ch];
-        let count = (v.n * self.arp_oct[ch] as usize) as i32;
-        let i = self.arp_index[ch];
-        self.arp_index[ch] = i.wrapping_add(1);
-        let k: i32 = if mode == 2 {
-            count - 1 - (i % count)
-        } else if mode == 3 {
-            let period = (2 * count - 2).max(1);
-            let t = i % period;
-            if t < count { t } else { period - t }
-        } else if (mode == 4 || mode == 5) && count >= 3 {
-            let j = i % (2 * (count - 2));
-            let pair = j >> 1;
-            let skip = (j & 1) * 2;
-            if mode == 4 { pair + skip } else { count - 1 - pair - skip }
-        } else if mode == 6 {
-            (count - 1).min(((self.arp_noise.next() * 0.5 + 0.5) * count as f64).floor() as i32)
-        } else if mode == 5 {
-            count - 1 - (i % count)
+        let mut vel = self.arp_vel[ch] as f64;
+        let mut ticks = 1.0;
+        let mut notes = [0.0f32; STEP_NOTES];
+        let mut count = 1usize;
+        if self.arp_src[ch] > 0 {
+            let pat = ch * NUM_PATTERNS + self.arp_src[ch] as usize - 1;
+            let len = (self.pattern_length[pat] as usize).max(1);
+            let base = pat * MAX_STEPS;
+            let mut i = self.arp_pos[ch].max(0) as usize % len;
+            let mut tries = 0;
+            while self.step_on[base + i] == 0 && tries < len {
+                i = (i + 1) % len;
+                tries += 1;
+            }
+            self.arp_pos[ch] = (i + 1) as i32;
+            let s = base + i;
+            if tries == len || self.step_active[s] == 0 || self.step_note[s].is_nan() {
+                return;
+            }
+            let (from, key) = (self.arp_base[ch] as f64, self.scale_root[ch] as f64);
+            notes[0] = key_transpose(self.step_note[s] as f64, from, root, key) as f32;
+            if plays_chords(self.current[ch]) {
+                for k in 0..self.step_extra_n[s] as usize {
+                    notes[count] = key_transpose(self.step_extra[s * (STEP_NOTES - 1) + k] as f64, from, root, key) as f32;
+                    count += 1;
+                }
+            }
+            let v = self.step_vel[s] as f64;
+            vel = dyn_velocity(if v.is_nan() { 0.8 } else { v }, self.dyn_depth[ch] as f64);
+            ticks = self.step_gate[s].max(1) as f64;
         } else {
-            i % count
-        };
-        let len = v.n as i32;
-        let n = root + v.iv[(k % len) as usize] + 12.0 * (k as f64 / len as f64).floor();
-        let vel = self.arp_vel[ch] as f64;
-        if let Some(inst) = self.inst(ch) {
-            inst.note_on(n, vel, n, false, -1.0, false);
+            let v = *self.chords.voicing(self.chord[ch] as usize, self.notes[ch] as usize, root, self.scale_root[ch] as f64);
+            let mode = self.arp_mode[ch];
+            let count = (v.n * self.arp_oct[ch] as usize) as i32;
+            let i = self.arp_index[ch];
+            self.arp_index[ch] = i.wrapping_add(1);
+            let k: i32 = if mode == 2 {
+                count - 1 - (i % count)
+            } else if mode == 3 {
+                let period = (2 * count - 2).max(1);
+                let t = i % period;
+                if t < count { t } else { period - t }
+            } else if (mode == 4 || mode == 5) && count >= 3 {
+                let j = i % (2 * (count - 2));
+                let pair = j >> 1;
+                let skip = (j & 1) * 2;
+                if mode == 4 { pair + skip } else { count - 1 - pair - skip }
+            } else if mode == 6 {
+                (count - 1).min(((self.arp_noise.next() * 0.5 + 0.5) * count as f64).floor() as i32)
+            } else if mode == 7 {
+                // UP&DN: the top and bottom notes twice (1 2 3 3 2 1).
+                let t = i % (2 * count);
+                if t < count { t } else { 2 * count - 1 - t }
+            } else if mode == 5 {
+                count - 1 - (i % count)
+            } else {
+                i % count
+            };
+            let len = v.n as i32;
+            notes[0] = (root + v.iv[(k % len) as usize] + 12.0 * (k as f64 / len as f64).floor()) as f32;
         }
-        self.arp_note[ch] = n as f32;
-        self.arp_at[ch] += self.arp_steps[ch] as f64 * (60.0 / self.bpm / 4.0) * self.sample_rate;
+        let every = self.arp_accent[ch] as u32 + 1;
+        if every > 1 && self.arp_count[ch].is_multiple_of(every) {
+            vel = dyn_velocity(1.0, self.dyn_depth[ch] as f64);
+        }
+        self.arp_count[ch] = self.arp_count[ch].wrapping_add(1);
+        if let Some(inst) = self.inst(ch) {
+            for &n in &notes[..count] {
+                inst.note_on(n as f64, vel, n as f64, false, -1.0, false);
+            }
+        }
+        self.arp_notes[ch] = notes;
+        self.arp_n[ch] = count as u8;
+        // GATE (and a SOURCE step's tie): the notes end that far into their steps; at full GATE
+        // exactly where the next step starts.
+        self.arp_off[ch] = start + (ticks - 1.0 + self.arp_gate[ch] as f64) * step_len;
+    }
+
+    /// The ARP's sounding notes end.
+    fn arp_release(&mut self, ch: usize) {
+        let n = self.arp_n[ch] as usize;
+        let notes = self.arp_notes[ch];
+        self.arp_n[ch] = 0;
+        self.arp_off[ch] = f64::INFINITY;
+        if let Some(i) = self.inst(ch) {
+            for &x in &notes[..n] {
+                i.note_off(x as f64);
+            }
+        }
     }
 
     pub(super) fn stop_arp(&mut self, ch: usize) {
-        if self.arp_note[ch] >= 0.0 {
-            let n = self.arp_note[ch] as f64;
-            if let Some(i) = self.inst(ch) {
-                i.note_off(n);
-            }
-        }
-        self.arp_note[ch] = -1.0;
+        self.arp_release(ch);
         self.arp_held[ch] = 0;
         self.arp_at[ch] = 0.0;
     }
@@ -1212,7 +1286,7 @@ impl Engine {
     pub(super) fn release_gate(&mut self, ch: usize) {
         self.sliding[ch] = 0;
         self.gate_at[ch] = -1.0;
-        if self.arp_held[ch] != 0 {
+        if self.arp_held[ch] != 0 && self.arp_latch[ch] == 0 {
             self.stop_arp(ch);
         }
         let g = self.gate_group[ch] as f64;
@@ -1240,7 +1314,7 @@ impl Engine {
     // ------------------------------------------------------------------ live playing / recording
 
     pub(super) fn release(&mut self, ch: usize, note: f64) {
-        if self.arp_held[ch] != 0 && self.arp_root[ch] as f64 == note {
+        if self.arp_held[ch] != 0 && self.arp_root[ch] as f64 == note && self.arp_latch[ch] == 0 {
             self.stop_arp(ch);
         }
         if let Some(i) = self.inst(ch) {
