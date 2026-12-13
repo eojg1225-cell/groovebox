@@ -43,6 +43,8 @@ export class Knob {
   private travel = 0;
   /** Has a tap job now (`setTapJob`; a knob built with `onTap` can switch it on and off). */
   private tapping = false;
+  /** Drawn and played as a switch (`setSwitch`): two positions, a tap flips it. */
+  private isSwitch = false;
 
   /**
    * @param steps resolution: 127 = MIDI-style 0-127 (default).
@@ -70,6 +72,7 @@ export class Knob {
           <circle class="knob-arc" cx="50" cy="50" r="44" pathLength="360"/>
         </svg>
         <div class="knob-cap"><div class="knob-indicator"></div></div>
+        <div class="knob-switch"><div class="knob-thumb"></div></div>
       </div>
       <div class="knob-label"></div>`;
     this.labelEl = el.querySelector('.knob-label') as HTMLElement;
@@ -101,6 +104,17 @@ export class Knob {
   /** Give this knob a tap job (or take it away): a tap is then a tap, not a double tap to the default. */
   setTapJob(on: boolean): void {
     this.tapping = on && this.onTap !== null;
+  }
+
+  /**
+   * Make this a switch (or a knob again): drawn as a two-position switch, lit when on; a tap
+   * flips it (as a turn would, so it locks, undoes and shows unsaved alike), a drag still moves it.
+   */
+  setSwitch(on: boolean): void {
+    if (this.isSwitch === on) return;
+    this.isSwitch = on;
+    this.el.classList.toggle('switch', on);
+    this.render();
   }
 
   setLabel(label: string): void {
@@ -145,7 +159,7 @@ export class Knob {
     e.preventDefault();
     this.onTouch(this.id, true);
     const now = performance.now();
-    if (!this.tapping && now - this.lastTap < DOUBLE_TAP_MS) {
+    if (!this.tapping && !this.isSwitch && now - this.lastTap < DOUBLE_TAP_MS) {
       this.lastTap = -Infinity;
       this.moveTo(this.defaultValue * this.steps);
       this.onTouch(this.id, false);
@@ -169,7 +183,7 @@ export class Knob {
     const y = localY(e);
     let dy = this.lastY - y;
     const dt = Math.max(1, e.timeStamp - this.lastT);
-    if (this.tapping && this.travel < TAP_SLOP) {
+    if ((this.tapping || this.isSwitch) && this.travel < TAP_SLOP) {
       // A tap knob turns only once the finger has clearly moved (a tap must not nudge it).
       this.travel += Math.abs(dy);
       if (this.travel < TAP_SLOP) {
@@ -193,9 +207,11 @@ export class Knob {
 
   private onUp(e: PointerEvent): void {
     if (e.pointerId !== this.dragPointer) return;
-    const tapped = this.tapping && e.type === 'pointerup' && this.travel < TAP_SLOP && performance.now() - this.downAt < TAP_MS;
+    const quick = e.type === 'pointerup' && this.travel < TAP_SLOP && performance.now() - this.downAt < TAP_MS;
+    // A switch flips on a tap (before letting go, so the change belongs to this touch).
+    if (this.isSwitch && quick) this.moveTo(this.pos * 2 >= this.steps ? 0 : this.steps);
     this.release();
-    if (tapped) this.onTap!(this.id);
+    if (quick && this.tapping && !this.isSwitch) this.onTap!(this.id);
   }
 
   /** Let go of the knob (finger up, or the panel letting go of everything). */
@@ -216,6 +232,7 @@ export class Knob {
     const v = this.pos / this.steps;
     this.cap.style.transform = `rotate(${-SWEEP_DEG / 2 + v * SWEEP_DEG}deg)`;
     this.arc.style.strokeDasharray = `${v * SWEEP_DEG} 360`;
+    this.el.classList.toggle('on', this.isSwitch && v >= 0.5);
     this.markChanged();
   }
 }

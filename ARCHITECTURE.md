@@ -76,8 +76,8 @@ Main -> worklet:
 | `setListenLatency` | `ms` | How late the player hears the engine: live recording lands where heard |
 | `setRouting` | `channel`, `bus` | The bus the track is on (0 = FX 1, 1 = FX 2) |
 | `setBus` | `bus` (0-1 = FX 1 / 2), `id`, `value` | An FX bus parameter (`BUS_PARAMS[bus]` id; real units; a free slot's TYPE an index into `FX_BANK`, its two controls `s<n>_a` / `_b` as knob positions 0-1, `s<n>_free` 1 = a delay's RATE on FREE, in ms on `FREE_RATE`) |
-| `setLfo` | `id` (an `LfoState` key), `value` | The shared LFO |
-| `setLfoTrack` | `channel`, `on` | A track on / off the LFO |
+| `setLfo` | `channel`, `id` (an `LfoState` key), `value` | A track's own LFO (v99) |
+| `setLfoTrack` | `channel`, `on` | A track's LFO on / off |
 | `setArp` | `channel`, `id` (`on` / `mode` / `rate` / `oct`), `value` | A track's ARP (engine/arp.ts): plays when on and MODE is not OFF |
 | `holdRoll` | `channel`, `on`, `note` | ROLL held (any mode, drums): the track repeats at ROLL RATE, normal velocity, its own hits as set |
 | `transport` | `playing`, `song?`, `fromRow?`, `fromBar?`, `fromChannel?`, `fromStep?`, `countIn?`, `gen?` | Start / stop; `fromBar` = the bar inside row `fromRow` the song starts on (`Engine.startSongAt`); `countIn` = bars of clicks before the music (COUNT-IN: the sequencer, LFO and recording wait); `song` = play the song from row `fromRow`. Patterns: `fromStep` (a bar line of track `fromChannel`'s pattern; absent = the top) = every track starts where it would be had all played from the top until that track reached that step (`Engine.startAt` moves the step counters on silently; notes started earlier don't sound). `gen` = the UI's PLAY / STOP count: a STOP also sets the node's `stop` AudioParam to it (it gets through an overloaded audio thread that holds messages back), and the processor drops a transport message older than a STOP already applied |
@@ -292,11 +292,14 @@ instrument's DRIVE and onboard FX).
 The master runs MASTER (x sqrt2 to undo the centre pan law) and the `Limiter` (look-ahead peak limiter,
 -1 dBFS ceiling, 1.5 ms look-ahead = `Engine.latency`, 80 ms release; clean below the ceiling).
 
-**LFO** (`lfo.ts`): one LFO shared by the tracks with `lfoOn`, on a clock in 16th steps (reset on PLAY),
-phase-locked to the song; per chunk it fills a buffer of values per member track (rate, shape + MORPH,
-PHASE + SPREAD per track, RETRIG from the track's last note, SMOOTH, FADE IN). VOL, PAN and SEND MOD
-act per sample; PITCH, FILTER and FM MOD call `Instrument.setPitchMod` / `setFilterMod` / `setFmMod`
-once per chunk.
+**LFO** (`lfo.ts`, `native/src/lfo.rs`): one per track (v99, `ChannelState.lfo`, engine `TrackLfo`),
+on one clock in 16th steps (reset on PLAY), phase-locked to the song; per chunk it fills a buffer of
+values per track whose LFO is on (rate, shape + MORPH, PHASE, RETRIG from the track's last note,
+SMOOTH, FADE IN, POLARITY = upside down, CTR LOCK = `Lock`: from the run's start until it next crosses
+the centre, then 0). VOL, PAN and SEND MOD act per sample; FM MOD calls `setFmMod` once per chunk;
+PITCH and FILTER MOD call `setPitchMod` / `setFilterMod` once per chunk, except with RETRIG NOTE on a
+synth, where each voice runs its own copy (`NoteLfo` / `NoteRun`, started at its note-on, evaluated per
+64-sample block: pitch ramped across the block, cutoff per block).
 
 ## UI
 

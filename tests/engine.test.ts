@@ -944,7 +944,7 @@ describe('LFO', () => {
     pad.sounds.pad = { ...presetSound('pad', 0), attack: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
     pad.patterns[0].steps[0].active = true;
     pad.patterns[0].steps[0].gate = 16;
-    p.lfo = { ...p.lfo, ...lfo };
+    pad.lfo = { ...pad.lfo, ...lfo };
     pad.lfoOn = on;
     const e = engineWith(p);
     e.handleMessage({ type: 'transport', playing: true });
@@ -1169,7 +1169,7 @@ describe('project', () => {
     p.channels[4].bus = 0;
     p.channels[4].lvl1 = 1;
     p.channels[4].lvl4 = 0.25;
-    p.lfo = { rate: 7, shape: 5, morph: 0.3, fm: 0.4, vol: 0.4, pitch: 3, filter: 2, pan: 0.5, phase: 0.25, smooth: 0.3, fade: 1, retrig: 1, send: 0.6, spread: 0.5 };
+    p.channels[6].lfo = { rate: 7, shape: 5, morph: 0.3, fm: 0.4, vol: 0.4, pitch: 3, filter: 2, pan: 0.5, phase: 0.625, smooth: 0.3, fade: 1, retrig: 1, send: 0.6, invert: 0, lock: 0 };
     p.channels[6].lfoOn = true;
     p.channels[2].patterns[0].steps[6].active = true;
     p.channels[2].patterns[0].steps[6].ring = true;
@@ -1631,14 +1631,14 @@ describe('synth elements', () => {
 });
 
 describe('LFO options', () => {
-  const pad = (lfo: Partial<Project['lfo']>, notes: number[]) => {
+  const pad = (lfo: Partial<ChannelState['lfo']>, notes: number[], gate = 2) => {
     const p = kickProject([], { bpm: 120 });
     const c = p.channels[5];
     noFx(c);
     c.chord = 0;
     c.sounds.pad = { ...presetSound('pad', 0), attack: 0.001, attack2: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
-    for (const s of notes) Object.assign(c.patterns[0].steps[s], { active: true, gate: 2 });
-    p.lfo = { ...p.lfo, rate: RATE('1/4'), shape: 1, vol: 1, ...lfo }; // square, 1/4 = 24000 frames
+    for (const s of notes) Object.assign(c.patterns[0].steps[s], { active: true, gate });
+    c.lfo = { ...c.lfo, rate: RATE('1/4'), shape: 1, vol: 1, ...lfo }; // square, 1/4 = 24000 frames
     c.lfoOn = true;
     const e = engineWith(p);
     e.handleMessage({ type: 'transport', playing: true });
@@ -1653,6 +1653,126 @@ describe('LFO options', () => {
 
   it('FADE IN brings the modulation in gradually', () => {
     expect(peak(pad({ fade: 4 }, [0, 2]), 13000, 23000)).toBeGreaterThan(0.01);
+  });
+
+  it('CENTRE LOCK: the LFO runs once to the centre, then stays there', () => {
+    const free = pad({}, [0], 8);
+    const once = pad({ lock: 1 }, [0], 8);
+    // The square's high half as before, then the centre (half level) instead of the low half ...
+    expect(peak(once, 2000, 11000)).toBeCloseTo(peak(free, 2000, 11000), 3);
+    expect(peak(free, 13000, 23000)).toBeLessThan(1e-3);
+    const ratio = peak(once, 13000, 23000) / peak(once, 2000, 11000);
+    expect(ratio).toBeGreaterThan(0.35);
+    expect(ratio).toBeLessThan(0.6);
+    // ... and it stays there (the next cycle's high half does not come back).
+    expect(peak(once, 26000, 35000)).toBeLessThan(peak(once, 2000, 11000) * 0.6);
+    expect(peak(free, 26000, 35000)).toBeGreaterThan(peak(free, 2000, 11000) * 0.6);
+  });
+
+  it('POLARITY turns the LFO upside down', () => {
+    const flipped = pad({ invert: 1 }, [0], 8);
+    expect(peak(flipped, 2000, 11000)).toBeLessThan(1e-3); // the square's high half is now its low
+    expect(peak(flipped, 13000, 23000)).toBeGreaterThan(0.01);
+  });
+
+  it('a track\'s LFO is its own: another track\'s does not move it', () => {
+    const p = kickProject([], { bpm: 120 });
+    const c = p.channels[5];
+    noFx(c);
+    c.chord = 0;
+    c.sounds.pad = { ...presetSound('pad', 0), attack: 0.001, attack2: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
+    Object.assign(c.patterns[0].steps[0], { active: true, gate: 8 });
+    c.lfoOn = true; // on, but its own LFO modulates nothing
+    p.channels[6].lfo = { ...p.channels[6].lfo, rate: RATE('1/4'), shape: 1, vol: 1 };
+    p.channels[6].lfoOn = true;
+    const e = engineWith(p);
+    e.handleMessage({ type: 'transport', playing: true });
+    expect(peak(render(e, 0.5).l, 13000, 23000)).toBeGreaterThan(0.01);
+  });
+
+  it('RETRIG NOTE on a synth: each note runs its own LFO (a new note does not restart the others\')', () => {
+    // A low cutoff opened by FILTER MOD for the square's high half, then the centre (CENTRE LOCK).
+    const play = (notes: [number, number][], lfo = true) => {
+      const p = kickProject([], { bpm: 120 });
+      const c = p.channels[5];
+      noFx(c);
+      c.chord = 0;
+      c.volume = 0.2;
+      c.sounds.pad = { ...presetSound('pad', 0), cutoff: 200, fenv: 0, drive: 1, attack: 0.001, attack2: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
+      for (const [s, n] of notes) Object.assign(c.patterns[0].steps[s], { active: true, gate: 8, note: n });
+      c.lfo = { ...c.lfo, rate: RATE('1/4'), shape: 1, filter: 4, retrig: 1, lock: 1 };
+      c.lfoOn = lfo;
+      const e = engineWith(p);
+      e.handleMessage({ type: 'transport', playing: true });
+      return render(e, 0.9).l;
+    };
+    const a = play([[0, 57]]);
+    const b = play([[4, 64]]);
+    const both = play([[0, 57], [4, 64]]);
+    // The notes add up as played apart: note 2 (at 24000) opened only its own filter.
+    let err = 0, sum = 0;
+    for (let i = 24000; i < 40000; i++) { err += (both[i] - a[i] - b[i]) ** 2; sum += both[i] ** 2; }
+    expect(sum).toBeGreaterThan(0);
+    expect(err / sum).toBeLessThan(1e-4); // (-40 dB; one LFO for both would reopen note 1's filter)
+    // ... and the LFO did open note 1's filter (it sounds otherwise than without it).
+    const off = play([[0, 57]], false);
+    expect(peak(a, 2000, 11000)).toBeGreaterThan(peak(off, 2000, 11000) * 1.5);
+  });
+});
+
+describe('drum SWEEP (bipolar, v99)', () => {
+  it('below 0 the hit rises into its pitch instead of falling', () => {
+    const hit = (sweep: number) => {
+      const d = new Drum(SR, KICK_PARAMS);
+      const sound: Record<string, number> = { ...presetSound('kick', 0), c_level: 0, t_sweep: sweep, t_stime: 0.05 };
+      for (const id in sound) d.setParam(id, sound[id]);
+      d.noteOn(33, 1, 33, false);
+      const l = new Float32Array(SR / 4);
+      d.render(l, new Float32Array(SR / 4), 0, l.length);
+      return l;
+    };
+    // Zero crossings in the first 20 ms: many when falling from far above, few when rising from far below.
+    const crossings = (l: Float32Array) => { let n = 0; for (let i = 1; i < SR / 50; i++) if ((l[i - 1] < 0) !== (l[i] < 0)) n++; return n; };
+    const flat = crossings(hit(0));
+    expect(crossings(hit(60))).toBeGreaterThan(flat * 2);
+    expect(crossings(hit(-60))).toBeLessThan(flat);
+  });
+
+  it('a v98 save keeps its SWEEP (the trim is taken again on the bipolar knob)', () => {
+    const p = createDefaultProject();
+    const kick = p.channels[0];
+    kick.sounds.kick = { ...kick.sounds.kick!, t_sweep: 50 };
+    kick.trims.kick = { ...kick.trims.kick, t_sweep: trimFor({ ...paramSpec('kick', 't_sweep')!, min: 0 }, 50, hiddenSound('kick', kick.sounds.kick, INSTRUMENTS.kick.params).t_sweep) };
+    const stored = toStored(p) as unknown as Record<string, unknown>;
+    stored.version = 98;
+    const back = fromStored(JSON.parse(JSON.stringify(stored)))!.channels[0];
+    expect(back.sounds.kick!.t_sweep).toBeCloseTo(50, 6);
+    const spec = paramSpec('kick', 't_sweep')!;
+    expect(applyTrim(spec, hiddenSound('kick', back.sounds.kick!, INSTRUMENTS.kick.params).t_sweep, back.trims.kick?.t_sweep)).toBeCloseTo(50, 6);
+  });
+});
+
+describe('one LFO per track (v99 load)', () => {
+  it('a v98 save: every track takes a copy of the shared LFO (SPREAD as each one\'s PHASE), its locks and lanes go to the tracks on it', () => {
+    const p = createDefaultProject();
+    p.channels[2].lfoOn = true;
+    p.channels[5].lfoOn = true;
+    p.channels[5].patterns[0].steps[3].locks = { 'l:rate': 4, 'l:spread': 0.2, cutoff: 900 };
+    p.song.auto = { 'l:pitch': [[0, 1], [16, 3]], 'l:spread': [[0, 0]] };
+    const stored = toStored(p) as unknown as Record<string, unknown>;
+    stored.version = 98;
+    stored.lfo = { rate: 9, shape: 2, morph: 0, fm: 0, vol: 0.5, pitch: 3, filter: 0, pan: 0, phase: 0.1, smooth: 0, fade: 0, retrig: 1, send: 0, spread: 0.5 };
+    const back = fromStored(JSON.parse(JSON.stringify(stored)))!;
+    expect(back.channels[0].lfo).toMatchObject({ rate: 9, shape: 2, vol: 0.5, pitch: 3, retrig: 1, invert: 0, lock: 0 });
+    expect(back.channels[0].lfo.phase).toBeCloseTo(0.1, 9);
+    expect(back.channels[2].lfo.phase).toBeCloseTo(0.1 + 0.5 * 2 / 8, 9);
+    expect(back.channels[2].lfoOn).toBe(true);
+    expect(back.channels[1].lfoOn).toBe(false);
+    expect(back.channels[5].patterns[0].steps[3].locks).toEqual({ 'l:2:rate': 4, 'l:5:rate': 4, cutoff: 900 });
+    expect(back.song.auto).toEqual({ 'l:2:pitch': [[0, 1], [16, 3]], 'l:5:pitch': [[0, 1], [16, 3]] });
+    // ... and it saves and loads as it is now.
+    const again = fromStored(JSON.parse(JSON.stringify(toStored(back))))!;
+    expect(again.channels.map((c) => c.lfo)).toEqual(back.channels.map((c) => c.lfo));
   });
 });
 
@@ -2342,7 +2462,7 @@ describe('LFO: odd rates, MORPH, FM MOD', () => {
       c.patterns[0].steps[0].active = true;
       c.patterns[0].steps[0].gate = 16;
       c.lfoOn = true;
-      p.lfo = { ...p.lfo, rate: RATE('1 BAR'), shape: 1, fm: fmMod };
+      c.lfo = { ...c.lfo, rate: RATE('1 BAR'), shape: 1, fm: fmMod };
       const e = engineWith(p);
       e.handleMessage({ type: 'transport', playing: true });
       return render(e, 0.4).l;

@@ -24,7 +24,7 @@ import { CHORD_NAMES, MAX_CHORD_NOTES } from './chords';
 import { BPM_MAX, BPM_MIN, GATE_MAX, GATE_MIN, LEVEL_IDS, RING_MAX, RING_MIN } from './mixParams';
 import { toValue } from './params';
 import { METERS, chainBefore85, chainOrders, type InstrumentKind, type PatternSpeed } from './project';
-import { LFO_RATES, LFO_RETRIG, LFO_SHAPES, type LfoState } from './lfo';
+import { defaultLfo, LFO_RATES, LFO_RETRIG, LFO_SHAPES, type LfoState } from './lfo';
 
 const FILE_FORMAT = 'groovebox-project';
 
@@ -165,6 +165,8 @@ interface StoredChannel {
   keyFrom?: number;
   midCut?: number;
   lfoOn: boolean;
+  /** v99: the track's own LFO (before, the project's `lfo`, shared). */
+  lfo?: LfoState;
   /** v55: ARP (on, mode, rate, oct); absent = off. */
   arp?: { on: boolean; mode: number; rate: number; oct: number };
   mute: boolean;
@@ -205,7 +207,8 @@ interface StoredProject {
   bpm: number;
   swing: number;
   master: number;
-  lfo: LfoState;
+  /** Before v99: the one LFO shared by the tracks on it (now each track's `lfo`). */
+  lfo?: LfoState & { spread?: number };
   /** v53: `a` = the song's automation (key -> [position, value] pairs). */
   /** v67: a row's `e` = per track how its clip comes in (gs / ge glide start / end, f fill pattern, l fill length; 0 = defaults). */
   song: { rows: { b: number; p: number[]; k?: number[]; e?: (StoredEntry | 0)[] }[]; a?: Record<string, [number, number][]> };
@@ -237,7 +240,6 @@ export function toStored(p: Project): StoredProject {
     settings: { ...p.settings },
     ...(p.fillTracks?.some((v) => v >= 0) ? { ft: [...p.fillTracks] } : {}),
     ...(p.chain?.some((v) => v >= 0) ? { ch: [...p.chain] } : {}),
-    lfo: { ...p.lfo },
     song: { rows: p.song.rows.map((r) => ({ b: r.bars, p: [...r.patterns], ...(r.keep?.some((k) => k) ? { k: [...r.keep] } : {}), ...storeEntries(r.entry) })), ...(p.song.auto ? { a: JSON.parse(JSON.stringify(p.song.auto)) as Record<string, [number, number][]> } : {}) },
     buses: p.buses.map((b) => ({ ...b })),
     channels: p.channels.map((c) => ({
@@ -263,6 +265,7 @@ export function toStored(p: Project): StoredProject {
       ...(c.keyFrom ? { keyFrom: c.keyFrom } : {}),
       midCut: c.midCut,
       lfoOn: c.lfoOn,
+      lfo: { ...c.lfo },
       ...(c.arp && (c.arp.on || c.arp.mode || c.arp.rate !== defaultArp().rate || c.arp.oct) ? { arp: { ...c.arp } } : {}),
       mute: c.mute,
       activePattern: c.activePattern,
@@ -800,6 +803,21 @@ export function crushTrimV85(kind: SoundKind, sound: Record<string, number>, tri
 }
 
 /**
+ * v99: a drum's SWEEP is bipolar (-120 ... +120 st; below 0 it rises into the pitch): its knob
+ * range doubled, so a stored SWEEP trim (normalised on the knob) is taken again for the stored
+ * value, which plays as saved (values, step locks and SONG lanes are values: unchanged).
+ */
+export function sweepTrimV99(kind: SoundKind, sound: Record<string, number>, trims: Record<string, number>): void {
+  if (trims.t_sweep === undefined) return;
+  const spec = INSTRUMENTS[kind].params.find((x) => x.id === 't_sweep');
+  const hidden = hiddenSound(kind, sound, INSTRUMENTS[kind].params).t_sweep;
+  if (!spec || hidden === undefined || sound.t_sweep === undefined) { delete trims.t_sweep; return; }
+  const t = trimFor(spec, sound.t_sweep, hidden);
+  if (t) trims.t_sweep = t;
+  else delete trims.t_sweep;
+}
+
+/**
  * v83: a tied drum hit strikes again on every step it is tied over. Before, a drum played out
  * whatever its length, so an older save's drum notes (copied or recorded with a length) go back
  * to one step and play as saved.
@@ -1151,6 +1169,7 @@ function readTrims(kind: SoundKind, sound: Record<string, number>, x: unknown, v
   if (version < 85) crushTrimV85(kind, sound, trims);
   if (version < 94) bitsV94(trims);
   if (version < 95 && kind === 'hat' && isObj(x)) hairSizeV95(trims);
+  if (version < 99) sweepTrimV99(kind, sound, trims);
   pruneTrims(sound, trims, hiddenSound(kind, sound, specs), pageParams(kind));
   return trims;
 }
@@ -1211,6 +1230,7 @@ function readChannel(src: Obj, ch: ChannelState, version: number): void {
   ch.chord = Math.round(num(src.chord, ch.chord, 0, CHORD_NAMES.length - 1));
   ch.notes = Math.round(num(src.notes, MAX_CHORD_NOTES, 1, MAX_CHORD_NOTES));
   ch.lfoOn = src.lfoOn === true;
+  if (version >= 99) readLfo(src.lfo, ch.lfo);
   if (isObj(src.arp)) {
     const a = src.arp;
     const d = defaultArp();
@@ -1298,7 +1318,62 @@ function readLfo(src: unknown, lfo: LfoState): void {
   lfo.fade = num(src.fade, lfo.fade, 0, 4);
   lfo.retrig = Math.round(num(src.retrig, lfo.retrig, 0, LFO_RETRIG.length - 1));
   lfo.send = num(src.send, lfo.send, 0, 1);
-  lfo.spread = num(src.spread, lfo.spread, 0, 1);
+  lfo.invert = Math.round(num(src.invert, lfo.invert, 0, 1));
+  lfo.lock = Math.round(num(src.lock, lfo.lock, 0, 1));
+}
+
+/** Before v99, an LFO key `l:<param>` (the shared LFO's). */
+const OLD_LFO_KEY = /^l:([a-z]+)$/;
+
+/**
+ * v99: one LFO per track. Every track takes a copy of the shared LFO (SPREAD, gone, as an
+ * offset of each track's PHASE: track n's by SPREAD x n / 8, as it played), so a track on it
+ * plays as saved and one put on it later finds the LFO it had. Its step locks and SONG lanes
+ * (`l:<param>`) go to each track that was on it (`l:<track>:<param>`); with none on it, they
+ * were not heard and go.
+ */
+function lfoV99(p: Project, src: unknown): void {
+  const shared = defaultLfo();
+  readLfo(src, shared);
+  const spread = isObj(src) ? num(src.spread, 0, 0, 1) : 0;
+  p.channels.forEach((c, ch) => {
+    c.lfo = { ...shared, phase: (shared.phase + (spread * ch) / NUM_CHANNELS) % 1 };
+  });
+  const on = p.channels.map((c, ch) => (c.lfoOn ? ch : -1)).filter((ch) => ch >= 0);
+  const split = (key: string): string[] | null => {
+    const m = OLD_LFO_KEY.exec(key);
+    if (!m) return null;
+    return m[1] === 'spread' ? [] : on.map((ch) => `l:${ch}:${m[1]}`);
+  };
+  const locks = (steps: Step[]) => {
+    for (const st of steps) {
+      if (!st.locks) continue;
+      for (const key of Object.keys(st.locks)) {
+        const to = split(key);
+        if (!to) continue;
+        const v = st.locks[key];
+        delete st.locks[key];
+        for (const k of to) st.locks[k] = v;
+      }
+      if (Object.keys(st.locks).length === 0) delete st.locks;
+    }
+  };
+  for (const c of p.channels) {
+    for (const pat of c.patterns) {
+      locks(pat.steps);
+      if (pat.savedNotes) locks(pat.savedNotes.steps);
+    }
+  }
+  if (p.song.auto) {
+    for (const key of Object.keys(p.song.auto)) {
+      const to = split(key);
+      if (!to) continue;
+      const lane = p.song.auto[key];
+      delete p.song.auto[key];
+      for (const k of to) p.song.auto[k] = lane.map(([at, v]) => [at, v]);
+    }
+    if (Object.keys(p.song.auto).length === 0) delete p.song.auto;
+  }
 }
 
 /** The track types' output gains (InstrumentEntry.gain) before and after v49. */
@@ -1312,7 +1387,8 @@ function readAuto(x: unknown, version: number): Record<string, [number, number][
   for (const stored in x) {
     const pts = x[stored];
     const key = version < 81 ? busKeyV81(stored) : stored;
-    const t = key && parseAutoKey(key);
+    // Before v99 the shared LFO's keys were l:<param> (lfoV99 moves them onto the tracks).
+    const t = key && (version < 99 && OLD_LFO_KEY.test(key) ? { kind: 'l', index: 0, id: key.slice(2) } : parseAutoKey(key));
     if (!key || !t || (t.kind === 'b' && t.index >= NUM_BUSES) || !Array.isArray(pts)) continue;
     const ok = pts.filter((q): q is [number, number] => Array.isArray(q) && q.length === 2 && Number.isFinite(q[0]) && Number.isFinite(q[1]) && q[0] >= 0);
     ok.sort((a, b) => a[0] - b[0]);
@@ -1406,7 +1482,6 @@ export function fromStored(data: unknown): Project | null {
       }
     }
   }
-  readLfo(data.lfo, p.lfo);
   if (isObj(data.song) && Array.isArray(data.song.rows)) {
     for (const r of data.song.rows.slice(0, SONG_MAX_ROWS)) {
       if (!isObj(r)) continue;
@@ -1487,6 +1562,7 @@ export function fromStored(data: unknown): Project | null {
   if (version < 87) fxV87(p);
   if (version < 92) modV92(p, data, version);
   if (version < 93) delayV93(p, data);
+  if (version < 99) lfoV99(p, data.lfo);
   // v70 / v71: SONG lanes as step locks: a BASS's / LEAD's TIMBRE follows its wave, a PAD's FM
   // LVL, FM LVL2 and FEEDBACK lanes go.
   if (version < 79 && p.song.auto) {

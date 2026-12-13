@@ -26,6 +26,7 @@ use crate::instruments::click::Click;
 use crate::instruments::drum::Drum;
 use crate::instruments::synth::Synth;
 use crate::kind::SoundKind;
+use crate::lfo::{LfoShape, Lock, NoteLfo};
 use crate::params::Spec;
 use crate::smoother::Smoother;
 use crate::specs;
@@ -155,6 +156,15 @@ impl Inst {
             Inst::Synth(s) => s.set_filter_mod(v),
         }
     }
+    /// RETRIG NOTE on a synth: each note runs its own copy of the LFO (pitch, cutoff).
+    fn set_note_lfo(&mut self, l: &NoteLfo) {
+        if let Inst::Synth(s) = self {
+            s.set_note_lfo(l)
+        }
+    }
+    fn is_synth(&self) -> bool {
+        matches!(self, Inst::Synth(_))
+    }
     fn set_fm_mod(&mut self, v: f64) {
         if let Inst::Synth(s) = self {
             s.set_fm_mod(v)
@@ -187,6 +197,32 @@ impl Inst {
             Inst::Drum(d) => d.post(l, r),
             Inst::Synth(s) => s.post(l, r),
         }
+    }
+}
+
+/// A track's LFO (v99: one per track): its shape (in steps, from RATE) and depths.
+#[derive(Clone, Copy)]
+pub(super) struct TrackLfo {
+    rate: i32,
+    retrig: bool,
+    shape: LfoShape,
+    vol: f64,
+    pitch: f64,
+    filter: f64,
+    pan: f64,
+    send: f64,
+    fm: f64,
+}
+
+impl Default for TrackLfo {
+    fn default() -> Self {
+        TrackLfo { rate: 0, retrig: false, shape: LfoShape::default(), vol: 0.0, pitch: 0.0, filter: 0.0, pan: 0.0, send: 0.0, fm: 0.0 }
+    }
+}
+
+impl TrackLfo {
+    fn active(&self) -> bool {
+        self.vol > 0.0 || self.pitch > 0.0 || self.filter > 0.0 || self.pan > 0.0 || self.send > 0.0 || self.fm > 0.0
     }
 }
 
@@ -460,30 +496,19 @@ pub struct Engine {
     bus_r: [BusIn<CHUNK>; NUM_BUSES],
 
     lfo_clock: f64,
-    lfo_steps: f64,
-    lfo_rate: i32,
-    lfo_shape: i32,
-    lfo_morph: f64,
-    lfo_fm: f64,
-    lfo_vol: f64,
-    lfo_pitch: f64,
-    lfo_filter: f64,
-    lfo_pan: f64,
-    lfo_phase: f64,
-    lfo_smooth: f64,
-    lfo_fade: f64,
-    lfo_retrig: bool,
-    lfo_send: f64,
-    lfo_spread: f64,
+    /// Each track's LFO (v99: one per track).
+    lfo: [TrackLfo; NC],
     lfo_buf: [f32; NC * CHUNK],
     lfo_y: [f32; NC],
     lfo_held: [f32; NC],
     lfo_cycle: [f64; NC],
     lfo_trig: [f64; NC],
+    lfo_lock: [Lock; NC],
     lfo_on: [u8; NC],
     pitch_mod_on: [u8; NC],
     filter_mod_on: [u8; NC],
     fm_mod_on: [u8; NC],
+    note_lfo_on: [u8; NC],
     lfo_noise: Noise,
 }
 
@@ -710,30 +735,18 @@ impl Engine {
             bus_l: [[[0.0; CHUNK]; BUS_INPUTS]; NUM_BUSES],
             bus_r: [[[0.0; CHUNK]; BUS_INPUTS]; NUM_BUSES],
             lfo_clock: 0.0,
-            lfo_steps: 4.0,
-            lfo_rate: 0,
-            lfo_shape: 0,
-            lfo_morph: 0.0,
-            lfo_fm: 0.0,
-            lfo_vol: 0.0,
-            lfo_pitch: 0.0,
-            lfo_filter: 0.0,
-            lfo_pan: 0.0,
-            lfo_phase: 0.0,
-            lfo_smooth: 0.0,
-            lfo_fade: 0.0,
-            lfo_retrig: false,
-            lfo_send: 0.0,
-            lfo_spread: 0.0,
+            lfo: [TrackLfo::default(); NC],
             lfo_buf: [0.0; NC * CHUNK],
             lfo_y: [0.0; NC],
             lfo_held: [0.0; NC],
             lfo_cycle: [-1.0; NC],
             lfo_trig: [0.0; NC],
+            lfo_lock: [Lock::default(); NC],
             lfo_on: [0; NC],
             pitch_mod_on: [0; NC],
             filter_mod_on: [0; NC],
             fm_mod_on: [0; NC],
+            note_lfo_on: [0; NC],
             lfo_noise: Noise::new(0x1f0),
         }
     }
@@ -889,7 +902,7 @@ impl Engine {
             }
             "setLfo" => {
                 let id = str_of(msg, "id").unwrap_or("");
-                self.set_lfo(id, num_or(msg, "value", 0.0));
+                self.set_lfo(chv, id, num_or(msg, "value", 0.0));
             }
             "setLfoTrack" => self.lfo_on[chv] = is_true(msg, "on") as u8,
             "setArp" => {
@@ -1046,13 +1059,6 @@ impl Engine {
         self.pending_meter = -1;
         let m = js::round(num_or(p, "meter", 0.0)).min(METERS.len() as f64 - 1.0).max(0.0) as usize;
         self.apply_meter(m);
-        if let Some(Value::Object(lfo)) = p.get("lfo") {
-            for (id, v) in lfo {
-                if let Some(x) = v.as_f64() {
-                    self.set_lfo(id, x);
-                }
-            }
-        }
         self.swing = (num_or(p, "swing", 50.0) - 50.0) / 50.0;
         self.master.set_immediate(num_or(p, "master", 0.8));
         for ch in 0..NC {
@@ -1086,6 +1092,14 @@ impl Engine {
             self.chord[ch] = u8w(num_or(c, "chord", 0.0));
             self.notes[ch] = u8w(num_or(c, "notes", MAX_CHORD_NOTES as f64));
             self.lfo_on[ch] = truthy(c, "lfoOn") as u8;
+            self.lfo[ch] = TrackLfo::default();
+            if let Some(Value::Object(lfo)) = c.get("lfo") {
+                for (id, v) in lfo {
+                    if let Some(x) = v.as_f64() {
+                        self.set_lfo(ch, id, x);
+                    }
+                }
+            }
             let arp = c.get("arp").filter(|a| !a.is_null());
             let (on, mode, rate, oct) = match arp {
                 Some(a) => (truthy(a, "on"), num_or(a, "mode", 0.0), num_or(a, "rate", 3.0), num_or(a, "oct", 0.0)),
@@ -1158,6 +1172,7 @@ impl Engine {
         self.frames_to_step = 0.0;
         self.lfo_clock = 0.0;
         self.lfo_trig = [0.0; NC];
+        self.lfo_lock = [Lock::default(); NC];
         self.position = [0; NC];
         self.current_step = [-1; NC];
         self.skip_step = [-1; NC];

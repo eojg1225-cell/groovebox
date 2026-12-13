@@ -155,7 +155,8 @@ export const LIVE_MACROS: Record<SoundKind, readonly LiveMacro[]> = {
     GRIT,
     AIR,
     // BALANCE right = the click.
-    macro('PUNCH', [['t_sweep', 1], ['balance', 1], ['drive', 1]]),
+    // SWEEP at half: its knob is bipolar since v99 (twice the range), so as many semitones a turn as before.
+    macro('PUNCH', [['t_sweep', 0.5], ['balance', 1], ['drive', 1]]),
     macro('TUNE', [['t_pitch', 1]]),
   ],
   snare: [

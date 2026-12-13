@@ -59,6 +59,7 @@ export function snapshot(project: Project): string {
   const channels: SnapChannel[] = project.channels.map((c) => {
     const fields: Record<string, unknown> = {};
     for (const k of Object.keys(c).sort()) if (!OWN.has(k)) fields[k] = c[k as keyof ChannelState];
+    fields.lfo = sorted(c.lfo as unknown as Rec);
     fields.liveOffset = sorted(c.liveOffset);
     const kind = c.instrument;
     const others = <T>(m: Partial<Record<string, T>>) => {
@@ -81,7 +82,7 @@ export function snapshot(project: Project): string {
   });
   return JSON.stringify({
     bpm: project.bpm, swing: project.swing, master: project.master, meter: project.meter,
-    buses: project.buses.map(sorted), lfo: sorted(project.lfo as unknown as Rec), song: project.song, channels,
+    buses: project.buses.map(sorted), song: project.song, channels,
   });
 }
 
@@ -91,8 +92,8 @@ export function snapshot(project: Project): string {
  * with the unsaved marks (*) to match (a track that changes type back: its patches unsaved).
  */
 export function restore(snap: string, now: Project): Project {
-  const s = JSON.parse(snap) as { bpm: number; swing: number; master: number; meter: number; buses: Rec[]; lfo: Rec; song: Project['song']; channels: SnapChannel[] };
-  const p: Project = { ...now, bpm: s.bpm, swing: s.swing, master: s.master, meter: s.meter, buses: s.buses, lfo: s.lfo as unknown as Project['lfo'], song: s.song, channels: [] };
+  const s = JSON.parse(snap) as { bpm: number; swing: number; master: number; meter: number; buses: Rec[]; song: Project['song']; channels: SnapChannel[] };
+  const p: Project = { ...now, bpm: s.bpm, swing: s.swing, master: s.master, meter: s.meter, buses: s.buses, song: s.song, channels: [] };
   p.channels = s.channels.map((sc, ch) => {
     const cur = now.channels[ch];
     const c = { ...sc.fields, sounds: sc.sounds, trims: sc.trims, presets: sc.presets, mute: cur.mute, fxMute: cur.fxMute, activePattern: cur.activePattern } as ChannelState;
@@ -138,9 +139,6 @@ export function changes(a: Project, b: Project): MainToWorklet[] {
       if ((a.buses[k]?.[spec.id] ?? spec.defaultValue) !== v) out.push({ type: 'setBus', bus: k, id: spec.id, value: v });
     }
   });
-  for (const id of Object.keys(LFO_PARAMS) as LfoId[]) {
-    if (a.lfo[id] !== b.lfo[id]) out.push({ type: 'setLfo', id, value: b.lfo[id] });
-  }
   if (JSON.stringify(a.song) !== JSON.stringify(b.song)) out.push({ type: 'setSong', song: b.song });
   b.channels.forEach((c, ch) => {
     const o = a.channels[ch];
@@ -170,6 +168,9 @@ export function changes(a: Project, b: Project): MainToWorklet[] {
     }
     if (c.bus !== o.bus) out.push({ type: 'setRouting', channel: ch, bus: c.bus });
     if (c.lfoOn !== o.lfoOn) out.push({ type: 'setLfoTrack', channel: ch, on: c.lfoOn });
+    for (const id of Object.keys(LFO_PARAMS) as LfoId[]) {
+      if (c.lfo[id] !== o.lfo[id]) out.push({ type: 'setLfo', channel: ch, id, value: c.lfo[id] });
+    }
   });
   return out;
 }

@@ -8,7 +8,7 @@ pub static KICK_PARAMS: [Spec; 25] = [
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.95, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_pitch", min: 10.0, max: 5000.0, default: 48.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
-    Spec { id: "t_sweep", min: 0.0, max: 120.0, default: 30.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "t_sweep", min: -120.0, max: 120.0, default: 30.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_stime", min: 0.001, max: 2.0, default: 0.035, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_attack", min: 0.0005, max: 2.0, default: 0.0005, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_decay", min: 0.005, max: 20.0, default: 0.5, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
@@ -35,7 +35,7 @@ pub static SNARE_PARAMS: [Spec; 35] = [
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.55, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_pitch", min: 10.0, max: 5000.0, default: 190.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
-    Spec { id: "t_sweep", min: 0.0, max: 120.0, default: 7.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "t_sweep", min: -120.0, max: 120.0, default: 7.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_stime", min: 0.001, max: 2.0, default: 0.04, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_attack", min: 0.0005, max: 2.0, default: 0.0005, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_decay", min: 0.005, max: 20.0, default: 0.14, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
@@ -111,7 +111,7 @@ pub static PERC_PARAMS: [Spec; 33] = [
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.95, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_pitch", min: 10.0, max: 5000.0, default: 95.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
-    Spec { id: "t_sweep", min: 0.0, max: 120.0, default: 9.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "t_sweep", min: -120.0, max: 120.0, default: 9.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_stime", min: 0.001, max: 2.0, default: 0.08, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_attack", min: 0.0005, max: 2.0, default: 0.0005, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_decay", min: 0.005, max: 20.0, default: 0.3, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
@@ -395,7 +395,7 @@ pub static FX_BANK_SPECS: [[Spec; 2]; 20] = [
 
 /// A delay's RATE on FREE (a slot's `s<n>_free`): milliseconds.
 pub static FREE_RATE: Spec = Spec { id: "dly_ms", min: 1.0, max: 2000.0, default: 250.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false };
-pub static LFO_PARAMS: [Spec; 14] = [
+pub static LFO_PARAMS: [Spec; 15] = [
     Spec { id: "rate", min: 0.0, max: 23.0, default: 13.0, curve: Curve::Linear, power: 2.0, options: 24, coarse: false },
     Spec { id: "shape", min: 0.0, max: 5.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 6, coarse: true },
     Spec { id: "morph", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -408,8 +408,9 @@ pub static LFO_PARAMS: [Spec; 14] = [
     Spec { id: "fade", min: 0.0, max: 4.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "retrig", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
     Spec { id: "send", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
-    Spec { id: "spread", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "fm", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "invert", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
+    Spec { id: "lock", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
 ];
 pub static ARP_PARAMS: [Spec; 3] = [
     Spec { id: "mode", min: 0.0, max: 6.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 7, coarse: true },
@@ -423,7 +424,7 @@ pub type Macro = (&'static str, &'static [(&'static str, f64, bool)]);
 /// LIVE_MACROS per type.
 pub fn live_macros(kind: SoundKind) -> &'static [Macro] {
     match kind {
-        SoundKind::Kick => &[("macro:attack", &[("t_attack", 1.0, false), ("c_attack", 1.0, false)]), ("macro:decay", &[("t_decay", 1.0, false), ("c_len", 0.5, false)]), ("macro:grit", &[("drive", 1.0, false), ("crush", 1.0, true), ("bits", 1.0, true)]), ("macro:air", &[("air", 1.0, false), ("airsize", 1.0, false)]), ("macro:punch", &[("t_sweep", 1.0, false), ("balance", 1.0, false), ("drive", 1.0, false)]), ("macro:tune", &[("t_pitch", 1.0, false)])],
+        SoundKind::Kick => &[("macro:attack", &[("t_attack", 1.0, false), ("c_attack", 1.0, false)]), ("macro:decay", &[("t_decay", 1.0, false), ("c_len", 0.5, false)]), ("macro:grit", &[("drive", 1.0, false), ("crush", 1.0, true), ("bits", 1.0, true)]), ("macro:air", &[("air", 1.0, false), ("airsize", 1.0, false)]), ("macro:punch", &[("t_sweep", 0.5, false), ("balance", 1.0, false), ("drive", 1.0, false)]), ("macro:tune", &[("t_pitch", 1.0, false)])],
         SoundKind::Snare => &[("macro:snap", &[("balance", 1.0, false), ("m_tone", 1.0, false)]), ("macro:decay", &[("t_decay", 1.0, false), ("m_decay", 1.0, false)]), ("macro:attack", &[("t_attack", 1.0, false), ("m_attack", 1.0, false)]), ("macro:grit", &[("drive", 1.0, false), ("crush", 1.0, true), ("bits", 1.0, true)]), ("macro:air", &[("air", 1.0, false), ("airsize", 1.0, false)]), ("macro:tune", &[("t_pitch", 1.0, false), ("m_pitch", 1.0, false)])],
         SoundKind::Hat => &[("macro:bright", &[("m_tone", 1.0, false), ("c_tone", 1.0, false), ("m_noise", 1.0, false)]), ("macro:decay", &[("m_decay", 1.0, false), ("c_len", 0.5, false)]), ("macro:attack", &[("c_attack", 1.0, false), ("m_attack", 1.0, false)]), ("macro:grit", &[("drive", 1.0, false), ("crush", 1.0, true), ("bits", 1.0, true)])],
         SoundKind::Perc => &[("macro:knock", &[("balance", 1.0, false), ("c_noise", 1.0, false)]), ("macro:decay", &[("t_decay", 1.0, false), ("c_len", 0.5, false)]), ("macro:attack", &[("t_attack", 1.0, false), ("c_attack", 1.0, false)]), ("macro:grit", &[("drive", 1.0, false), ("crush", 1.0, true), ("bits", 1.0, true)]), ("macro:air", &[("air", 1.0, false), ("hairsize", 1.0, false)])],

@@ -4,7 +4,6 @@ import { INSTRUMENTS, pageParams, presetSound } from '../instruments/registry';
 import { deriveTrims, hiddenSound, pruneTrims } from '../instruments/trims';
 import { defaultBuses } from '../fx/buses';
 import { fromStored } from './projectFile';
-import { defaultLfo } from './lfo';
 import startProject from './startProject.json';
 
 /**
@@ -88,7 +87,7 @@ export function createDefaultProject(): Project {
   for (const c of channels) c.volume = defaultVolume(c.instrument as SoundKind);
   return {
     version: PROJECT_VERSION, bpm: 128, swing: 50, master: 0.8,
-    buses: defaultBuses(), lfo: defaultLfo(), song: { rows: [] }, meter: 0, settings: {}, channels,
+    buses: defaultBuses(), song: { rows: [] }, meter: 0, settings: {}, channels,
   };
 }
 

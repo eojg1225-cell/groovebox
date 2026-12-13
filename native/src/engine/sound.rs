@@ -298,7 +298,11 @@ impl Engine {
                 }
             }
             AutoKind::B => self.set_bus_param(i, &lane.id, v),
-            AutoKind::L => self.set_lfo(&lane.id, v),
+            AutoKind::L => {
+                if i < NC {
+                    self.set_lfo(i, &lane.id, v)
+                }
+            }
             AutoKind::A => {
                 if i < NC {
                     self.set_arp(i, &lane.id, v)
@@ -478,7 +482,7 @@ impl Engine {
         self.kit_on = [false; NC];
         self.kit_sum_l[..n].fill(0.0);
         self.kit_sum_r[..n].fill(0.0);
-        let lfo_active = self.lfo_vol > 0.0 || self.lfo_pitch > 0.0 || self.lfo_filter > 0.0 || self.lfo_pan > 0.0 || self.lfo_send > 0.0 || self.lfo_fm > 0.0;
+        let inc = self.lfo_step_inc();
         for ch in 0..NC {
             let Some(kind) = self.current[ch] else { continue };
             if self.tone_now[ch] != self.tone_target[ch] {
@@ -486,7 +490,8 @@ impl Engine {
             }
             self.scratch_l[..n].fill(0.0);
             self.scratch_r[..n].fill(0.0);
-            let lfo = lfo_active && self.lfo_on[ch] == 1;
+            let l = self.lfo[ch];
+            let lfo = l.active() && self.lfo_on[ch] == 1;
             let lb = ch * CHUNK;
             if lfo {
                 self.fill_lfo(ch, n);
@@ -495,22 +500,31 @@ impl Engine {
             let lb0 = self.lfo_buf[lb] as f64;
             {
                 let inst = &mut self.insts[ch][ki];
-                if lfo && self.lfo_pitch > 0.0 {
-                    inst.set_pitch_mod(self.lfo_pitch * lb0);
+                // RETRIG NOTE on a synth: each note runs its own copy for pitch and cutoff.
+                let per_note = lfo && l.retrig && inst.is_synth() && (l.pitch > 0.0 || l.filter > 0.0);
+                if per_note {
+                    inst.set_note_lfo(&NoteLfo { on: true, shape: l.shape, inc, pitch: l.pitch, filter: l.filter });
+                    self.note_lfo_on[ch] = 1;
+                } else if self.note_lfo_on[ch] != 0 {
+                    inst.set_note_lfo(&NoteLfo::default());
+                    self.note_lfo_on[ch] = 0;
+                }
+                if lfo && !per_note && l.pitch > 0.0 {
+                    inst.set_pitch_mod(l.pitch * lb0);
                     self.pitch_mod_on[ch] = 1;
                 } else if self.pitch_mod_on[ch] != 0 {
                     inst.set_pitch_mod(0.0);
                     self.pitch_mod_on[ch] = 0;
                 }
-                if lfo && self.lfo_filter > 0.0 {
-                    inst.set_filter_mod(self.lfo_filter * lb0);
+                if lfo && !per_note && l.filter > 0.0 {
+                    inst.set_filter_mod(l.filter * lb0);
                     self.filter_mod_on[ch] = 1;
                 } else if self.filter_mod_on[ch] != 0 {
                     inst.set_filter_mod(0.0);
                     self.filter_mod_on[ch] = 0;
                 }
-                if lfo && self.lfo_fm > 0.0 {
-                    inst.set_fm_mod(self.lfo_fm * lb0);
+                if lfo && l.fm > 0.0 {
+                    inst.set_fm_mod(l.fm * lb0);
                     self.fm_mod_on[ch] = 1;
                 } else if self.fm_mod_on[ch] != 0 {
                     inst.set_fm_mod(0.0);
@@ -532,9 +546,9 @@ impl Engine {
                 inst.post(sl, sr);
                 self.cuts[ch].process(sl, sr);
             }
-            let vol_depth = if lfo { self.lfo_vol } else { 0.0 };
-            let pan_depth = if lfo { self.lfo_pan } else { 0.0 };
-            let send_depth = if lfo { self.lfo_send } else { 0.0 };
+            let vol_depth = if lfo { l.vol } else { 0.0 };
+            let pan_depth = if lfo { l.pan } else { 0.0 };
+            let send_depth = if lfo { l.send } else { 0.0 };
             let tg = self.type_gain[ch] as f64;
             let bus = self.bus_of[ch] as usize;
             let vol = &mut self.volume[ch];
@@ -644,7 +658,7 @@ impl Engine {
         for k in 0..NUM_BUSES {
             self.buses[k].process(&mut self.bus_l[k], &mut self.bus_r[k], &mut out_l[off..off + n], &mut out_r[off..off + n], n);
         }
-        self.lfo_clock += n as f64 * self.lfo_step_inc();
+        self.lfo_clock += n as f64 * inc;
     }
 
     /// FX 1's tracks, once all are in: the FILTER (each track's own, on the one cutoff the
@@ -695,12 +709,14 @@ impl Engine {
 
     fn fill_lfo(&mut self, ch: usize, n: usize) {
         let inc = self.lfo_step_inc();
-        let steps = self.lfo_steps;
-        let t0 = if self.lfo_retrig { self.lfo_clock - self.lfo_trig[ch] } else { self.lfo_clock };
-        let offset = self.lfo_phase + (self.lfo_spread * ch as f64) / NC as f64;
-        let k = if self.lfo_smooth > 0.0 { 1.0 - (-inc / (self.lfo_smooth * steps * 0.25)).exp() } else { 1.0 };
+        let l = &self.lfo[ch].shape;
+        let steps = l.steps;
+        let t0 = if self.lfo[ch].retrig { self.lfo_clock - self.lfo_trig[ch] } else { self.lfo_clock };
+        let offset = l.phase;
+        let k = l.slew(inc);
         let base = ch * CHUNK;
         let mut y = self.lfo_y[ch] as f64;
+        let sign = if l.invert { -1.0 } else { 1.0 };
         for i in 0..n {
             let t = t0 + i as f64 * inc;
             let pos = t / steps + offset;
@@ -709,18 +725,22 @@ impl Engine {
                 self.lfo_cycle[ch] = cycle;
                 self.lfo_held[ch] = self.lfo_noise.next() as f32;
             }
-            y += (lfo_value(self.lfo_shape, pos - cycle, self.lfo_held[ch] as f64, self.lfo_morph) - y) * k;
-            let fade = if self.lfo_fade > 0.0 { (t.max(0.0) / self.lfo_fade).min(1.0) } else { 1.0 };
-            self.lfo_buf[base + i] = (y * fade) as f32;
+            let mut v = lfo_value(l.shape, pos - cycle, self.lfo_held[ch] as f64, l.morph);
+            if l.lock {
+                v = self.lfo_lock[ch].apply(v);
+            }
+            y += (v - y) * k;
+            let fade = if l.fade > 0.0 { (t.max(0.0) / l.fade).min(1.0) } else { 1.0 };
+            self.lfo_buf[base + i] = (sign * y * fade) as f32;
         }
         self.lfo_y[ch] = y as f32;
     }
 
-    pub(super) fn lfo_rate_steps(&self) -> f64 {
-        if self.lfo_rate < 0 || self.lfo_rate as usize >= LFO_STEPS.len() {
+    pub(super) fn lfo_rate_steps(&self, rate: i32) -> f64 {
+        if rate < 0 || rate as usize >= LFO_STEPS.len() {
             return 4.0;
         }
-        let r = self.lfo_rate as usize;
+        let r = rate as usize;
         if r < LFO_BAR_RATES {
             (LFO_STEPS[r] * self.bar_len as f64) / 16.0
         } else {
@@ -728,29 +748,37 @@ impl Engine {
         }
     }
 
-    pub(super) fn set_lfo(&mut self, id: &str, value: f64) {
-        if !self.auto_applying {
-            self.set_base(format_args!("l:{id}"), value);
+    pub(super) fn set_lfo(&mut self, ch: usize, id: &str, value: f64) {
+        if ch >= NC {
+            return;
         }
+        if !self.auto_applying {
+            self.set_base(format_args!("l:{ch}:{id}"), value);
+        }
+        let l = &mut self.lfo[ch];
         match id {
             "rate" => {
-                self.lfo_rate = js::round(value) as i32;
-                self.lfo_steps = self.lfo_rate_steps();
-                self.lfo_cycle = [-1.0; NC];
+                let rate = js::round(value) as i32;
+                let steps = self.lfo_rate_steps(rate);
+                let l = &mut self.lfo[ch];
+                l.rate = rate;
+                l.shape.steps = steps;
+                self.lfo_cycle[ch] = -1.0;
             }
-            "shape" => self.lfo_shape = js::round(value) as i32,
-            "morph" => self.lfo_morph = value,
-            "fm" => self.lfo_fm = value,
-            "vol" => self.lfo_vol = value,
-            "pitch" => self.lfo_pitch = value,
-            "filter" => self.lfo_filter = value,
-            "pan" => self.lfo_pan = value,
-            "phase" => self.lfo_phase = value,
-            "smooth" => self.lfo_smooth = value,
-            "fade" => self.lfo_fade = value * 16.0,
-            "retrig" => self.lfo_retrig = js::round(value) == 1.0,
-            "send" => self.lfo_send = value,
-            "spread" => self.lfo_spread = value,
+            "shape" => l.shape.shape = js::round(value) as i32,
+            "morph" => l.shape.morph = value,
+            "fm" => l.fm = value,
+            "vol" => l.vol = value,
+            "pitch" => l.pitch = value,
+            "filter" => l.filter = value,
+            "pan" => l.pan = value,
+            "phase" => l.shape.phase = value,
+            "smooth" => l.shape.smooth = value,
+            "fade" => l.shape.fade = value * 16.0,
+            "retrig" => l.retrig = js::round(value) == 1.0,
+            "send" => l.send = value,
+            "invert" => l.shape.invert = js::round(value) == 1.0,
+            "lock" => l.shape.lock = js::round(value) == 1.0,
             _ => {}
         }
     }

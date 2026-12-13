@@ -1060,11 +1060,12 @@ export class App {
     if (id.startsWith('lfo:')) {
       const lfoId = id.slice(4) as LfoId;
       const spec = LFO_PARAMS[lfoId];
+      // The track's own LFO (v99).
       return {
-        label: label ?? spec.name, spec, channel: ch, highlight, key: id, auto: { key: `l:${lfoId}` },
-        get: () => this.project.lfo[lfoId],
-        base: () => this.savedProject().lfo[lfoId],
-        set: (v) => { this.project.lfo[lfoId] = v; this.send({ type: 'setLfo', id: lfoId, value: v }); },
+        label: label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:${id}`, auto: { key: `l:${ch}:${lfoId}` },
+        get: () => c.lfo[lfoId],
+        base: () => (this.savedChannel(ch)?.lfo ?? c.lfo)[lfoId],
+        set: (v) => { c.lfo[lfoId] = v; this.send({ type: 'setLfo', channel: ch, id: lfoId, value: v }); },
       };
     }
     if (id === 'track:notes') {
@@ -1633,11 +1634,15 @@ export class App {
       if (id === 'slide' && this.rollHeldCh >= 0) this.releaseRoll();
       if ((m = /^ch(\d)$/.exec(id)) && this.heldTrack === Number(m[1]) - 1) {
         // A bus is open, a plain tap (no pattern picked meanwhile): with FUNC held it adds /
-        // removes the track; otherwise it goes back to the tracks, on that one.
+        // removes the track; otherwise it goes back to the tracks, on that one. The LFO view
+        // (each track's own LFO, v99) stays open on that track's.
         if (this.sendOpen && !this.heldUsed && !this.clearHeld) {
           if (this.func) {
             this.toggleBus(this.heldTrack, this.fxView);
             if (this.funcHeld) this.funcUsed = true; // not a latching tap
+          } else if (this.fxView === 4) {
+            this.selected = this.heldTrack;
+            this.touchedKnob = -1;
           } else {
             this.selected = this.heldTrack;
             this.fxView = 0;
@@ -2156,7 +2161,7 @@ export class App {
     const held = new Set(this.heldChannels);
     const heldKeys = new Set<string>();
     for (const n of this.heldBuses) {
-      if (n === 4) for (const id of Object.keys(LFO_PARAMS)) heldKeys.add(`lfo:${id}`);
+      if (n === 4) for (const id of Object.keys(LFO_PARAMS)) heldKeys.add(`${this.selected}:lfo:${id}`);
       else for (const t of this.sendTargets(n - 1)) if (t?.key) heldKeys.add(t.key);
     }
     for (const ch of held) {
@@ -2164,7 +2169,6 @@ export class App {
       for (const id of [...c.live, ...c.liveFunc]) {
         const fx = FX_LIVE.find((f) => f.id === id);
         if (fx) heldKeys.add(`bus:${fx.bus}:${fx.param}`);
-        else if (id.startsWith('lfo:')) heldKeys.add(id);
       }
     }
     const anyHeld = held.size > 0 || this.heldBuses.size > 0;
@@ -2219,7 +2223,17 @@ export class App {
       }
     });
     const notesToo = this.project.channels.some((c, ch) => !keep.has(ch) && c.patterns.some((pat) => pat.notesDirty));
-    for (const id of Object.keys(LFO_PARAMS) as LfoId[]) fromTarget(this.paramTarget(this.selected, `lfo:${id}`), saved.lfo[id]);
+    // Each track's LFO (v99) with its track; a held LFO button = the selected track's.
+    this.project.channels.forEach((_, ch) => {
+      const s = saved.channels[ch];
+      if (!s) return;
+      for (const id of Object.keys(LFO_PARAMS) as LfoId[]) {
+        const t = this.paramTarget(ch, `lfo:${id}`);
+        const key = `${ch}:lfo:${id}`;
+        const reset = only ? heldKeys.has(key) || !keep.has(ch) : !keep.has(ch) && !heldKeys.has(key);
+        if (reset) fromTarget(t, s.lfo?.[id] ?? LFO_PARAMS[id].defaultValue, true);
+      }
+    });
     for (let k = 0; k < NUM_BUSES; k++) {
       for (const t of this.sendTargets(k)) if (t?.key) fromTarget(t, saved.buses[k]?.[t.key.split(':')[2]] ?? t.spec.defaultValue);
     }
@@ -4958,7 +4972,7 @@ export class App {
     this.targets.forEach((t, i) => {
       this.panel.configureKnob(
         i,
-        t ? { label: t.label, value: toNorm(t.spec, t.get()), defaultValue: toNorm(t.spec, t.base?.() ?? t.spec.defaultValue), highlight: t.highlight, staged: t.staged, colour: this.knobColour(t), tap: !!t.tap } : null,
+        t ? { label: t.label, value: toNorm(t.spec, t.get()), defaultValue: toNorm(t.spec, t.base?.() ?? t.spec.defaultValue), highlight: t.highlight, staged: t.staged, colour: this.knobColour(t), tap: !!t.tap, switch: !!t.spec.switch } : null,
       );
     });
     // BAR mode: the track buttons are the selected track's bars, so they take its colour.
@@ -5537,9 +5551,11 @@ export class App {
     const n = this.fxView;
     const f = this.footer(audio);
     const members = this.project.channels.flatMap((c, i) => (this.onBus(c, n) ? [String(i + 1)] : []));
+    // The LFO view is the selected track's own LFO (v99).
+    const sel = this.project.channels[this.selected];
     return {
       ...this.header(),
-      channelLabel: n === 1 ? 'FX 1 DRUMS' : n === 2 ? 'FX 2 LEAD' : 'LFO',
+      channelLabel: n === 1 ? 'FX 1 DRUMS' : n === 2 ? 'FX 2 LEAD' : `${this.kindName(sel)} LFO`,
       patternLabel: '',
       kindLabel: this.mode.toUpperCase(),
       pages: ['FX 1', 'FX 2', 'ARP', 'LFO'],
@@ -5547,7 +5563,7 @@ export class App {
       slots: this.slots(),
       groups: this.knobGroups(),
       touchedSlot: this.touchedKnob,
-      liveLabel: members.length ? `TRACKS ${members.join(' ')}` : 'NO TRACKS',
+      liveLabel: n === 4 ? (sel.lfoOn ? 'LFO ON' : 'LFO OFF: ALT+LFO') : members.length ? `TRACKS ${members.join(' ')}` : 'NO TRACKS',
       chordLabel: this.fxView === 4 ? 'ALT+TRACK = ON/OFF' : 'ALT+TRACK = MOVE HERE',
       peak: audio.peak,
       footerRight: f.text,

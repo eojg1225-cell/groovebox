@@ -5,7 +5,7 @@
 import type { SoundKind } from '../engine/project';
 import { INSTRUMENTS, pageParams } from '../instruments/registry';
 import { deriveTrims, hiddenSound, pruneTrims } from '../instruments/trims';
-import { bassV70, bitsV94, carrierV78, crushTrimV85, crushV85, czV76, padFmV79, drumsV43, fmCompV77, hatV44, kickV47, leadOldV71, padV70, percV46, rollRateV57, snareV74 } from '../engine/projectFile';
+import { bassV70, bitsV94, carrierV78, crushTrimV85, crushV85, czV76, padFmV79, drumsV43, fmCompV77, hatV44, kickV47, leadOldV71, padV70, percV46, rollRateV57, snareV74, sweepTrimV99 } from '../engine/projectFile';
 
 const PATCHES_KEY = 'groovebox.patches';
 
@@ -97,6 +97,7 @@ export function readUserPatch(kind: SoundKind, patch: UserPatch): LoadedPatch {
   }
   crushTrimV85(kind, sound, trims);
   bitsV94(trims);
+  sweepTrimV99(kind, sound, trims); // v99: SWEEP's knob is bipolar
   pruneTrims(sound, trims, hiddenSound(kind, sound, params), pageParams(kind));
   const out: LoadedPatch = { sound, trims, live: [...patch.live] };
   if (patch.liveFunc) out.liveFunc = [...patch.liveFunc];

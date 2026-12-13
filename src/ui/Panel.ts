@@ -243,9 +243,11 @@ export class Panel implements ControlSurface {
   }
 
   /** Configure knob slot i (0-based): label, value and default, or null to disable it. */
-  configureKnob(i: number, slot: { label: string; value: number; defaultValue: number; highlight?: boolean; staged?: boolean; colour?: string; tap?: boolean } | null): void {
+  configureKnob(i: number, slot: { label: string; value: number; defaultValue: number; highlight?: boolean; staged?: boolean; colour?: string; tap?: boolean; switch?: boolean } | null): void {
     const k = this.knobs[i];
     if (!k) return;
+    // A switch (the LFO's POLARITY / CENTRE LOCK): two positions, a tap flips it.
+    k.setSwitch(!!slot?.switch);
     // A tap job (a delay's RATE: SYNC / FREE): a tap is that, not a double tap to the saved value.
     k.setTapJob(!!slot?.tap);
     if (slot?.colour) k.el.style.setProperty('--accent', slot.colour);

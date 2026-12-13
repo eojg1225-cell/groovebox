@@ -221,6 +221,23 @@ html, body {
   min-height: 1.2em; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .knob.disabled .knob-body { opacity: 0.2; cursor: default; }
+/* A switch (Knob.setSwitch): a slot with a thumb, down = off, up = on (lit); yellow away from
+   its saved position, as a knob's arc. */
+.knob-switch { display: none; }
+.knob.switch .knob-ring, .knob.switch .knob-cap { display: none; }
+.knob.switch .knob-body { cursor: pointer; }
+.knob.switch .knob-switch {
+  display: block; position: absolute; left: 50%; top: 6px; width: 30px; height: 60px; margin-left: -15px;
+  border-radius: 6px; background: #1d2227; box-shadow: inset 0 0 0 3px #2f3740;
+}
+.knob-thumb {
+  position: absolute; left: 5px; right: 5px; bottom: 5px; height: 22px;
+  border-radius: 4px; background: radial-gradient(circle at 40% 35%, #48535e, #262d34);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5); transition: bottom 60ms;
+}
+.knob.switch.on .knob-thumb { bottom: 33px; background: var(--accent); }
+.knob.switch.changed .knob-switch { box-shadow: inset 0 0 0 3px var(--hot); }
+.knob.switch.active .knob-switch { box-shadow: inset 0 0 0 3px var(--hot); }
 /* Track module knobs: the name runs up the left side (rotated 90° anticlockwise), centred
    between the groove and the knob. */
 .knob-module .knob { position: relative; }

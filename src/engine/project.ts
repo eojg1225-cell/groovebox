@@ -2,7 +2,7 @@
  * Project data model (plain JSON). Shared by UI, worklet and persistence.
  * Keep it stable and documented: the hardware rewrite will read the same format.
  */
-export const PROJECT_VERSION = 98;
+export const PROJECT_VERSION = 99;
 /** The FX buses (buses.ts): FX 1 = the drum processor, FX 2 = the synths' multi FX; a track is on one. */
 export const NUM_CHANNELS = 8;
 export const NUM_PATTERNS = 8;
@@ -67,7 +67,7 @@ export interface Song {
   auto?: Record<string, [number, number][]>;
 }
 
-import type { LfoState } from './lfo';
+import { defaultLfo, type LfoState } from './lfo';
 import type { ArpState } from './arp';
 import { MAX_CHORD_NOTES } from './chords';
 
@@ -336,8 +336,10 @@ export interface ChannelState {
   ringLength: number;
   /** MID CUT: the track's own cut after DRIVE, 0..1 (centre = the sound's MID FREQ). */
   midCut: number;
-  /** The track is modulated by the (shared) LFO. */
+  /** The track is modulated by its LFO. */
   lfoOn: boolean;
+  /** v99: the track's own LFO (engine/lfo.ts); before, one LFO was shared by the tracks on it. */
+  lfo: LfoState;
   /** ARP (engine/arp.ts; absent = off, MODE OFF). */
   arp?: ArpState;
   /**
@@ -377,8 +379,6 @@ export interface Project {
   master: number; // 0..1
   /** FX 1-3: each bus's settings (fx/buses.ts BUS_PARAMS ids; TYPE as an index into its list). */
   buses: Record<string, number>[];
-  /** The LFO shared by the tracks with lfoOn. */
-  lfo: LfoState;
   /** Song mode: rows of patterns, played in order (then from the top again). */
   song: Song;
   /** Time signature: index into METERS (0 = 4/4). */
@@ -424,6 +424,7 @@ export function emptyChannel(): ChannelState {
     ringLength: 1,
     midCut: 0,
     lfoOn: false,
+    lfo: defaultLfo(),
     mute: false,
     patterns: Array.from({ length: NUM_PATTERNS }, () => emptyPattern()),
     activePattern: 0,

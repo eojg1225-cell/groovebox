@@ -230,7 +230,9 @@ impl Engine {
         for k in 0..PAT_SLOTS {
             self.refresh_on(k);
         }
-        self.lfo_steps = self.lfo_rate_steps();
+        for ch in 0..NC {
+            self.lfo[ch].shape.steps = self.lfo_rate_steps(self.lfo[ch].rate);
+        }
         self.lfo_cycle = [-1.0; NC];
     }
 
@@ -288,6 +290,7 @@ impl Engine {
         self.count_left -= 1.0;
         if self.count_left == 0.0 {
             self.lfo_clock = self.lfo_start_clock;
+            self.lfo_lock = [Lock::default(); NC];
         }
     }
 
@@ -638,6 +641,7 @@ impl Engine {
         self.global_step = g;
         self.lfo_clock = g;
         self.lfo_trig = [g; NC];
+        self.lfo_lock = [Lock::default(); NC];
     }
 
     fn calls_at(&self, ch: usize, pos: f64) -> bool {
@@ -927,6 +931,7 @@ impl Engine {
         }
         if slide_from < 0.0 {
             self.lfo_trig[ch] = self.lfo_clock;
+            self.lfo_lock[ch].reset();
         }
         self.kick_hit(ch);
     }

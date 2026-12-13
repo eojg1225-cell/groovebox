@@ -30,7 +30,8 @@ const ALL: Record<string, ParamSpec> = Object.fromEntries(([
   INTENSITY,
   { id: 't_level', name: 'BD LEVEL', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
   { id: 't_pitch', name: 'BD PITCH', min: 10, max: 5000, defaultValue: 50, unit: 'HZ', curve: 'exp', decimals: 0 },
-  { id: 't_sweep', name: 'SWEEP', min: 0, max: 120, defaultValue: 24, unit: 'ST', curve: 'linear', decimals: 0 },
+  // v99: bipolar: above 0 the hit falls into its pitch, below 0 it rises into it.
+  { id: 't_sweep', name: 'SWEEP', min: -120, max: 120, defaultValue: 24, unit: 'ST', curve: 'linear', decimals: 0 },
   { id: 't_stime', name: 'SWP TIME', min: 0.001, max: 2, defaultValue: 0.04, unit: 'S', curve: 'exp', decimals: 3 },
   { id: 't_attack', name: 'BD ATK', ...ATTACK },
   { id: 't_decay', name: 'BD DEC', min: 0.005, max: 20, defaultValue: 0.45, unit: 'S', curve: 'exp' },

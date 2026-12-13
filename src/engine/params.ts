@@ -34,6 +34,11 @@ export interface ParamSpec {
    * mode; live knobs can only be assigned non-coarse parameters.
    */
   readonly coarse?: boolean;
+  /**
+   * A switch: two positions (options of two), drawn as a switch on the panel instead of a knob;
+   * a tap flips it (v99: the LFO's POLARITY / CENTRE LOCK).
+   */
+  readonly switch?: boolean;
   /** Special readouts: 'dj' = FX 1's FILTER (LP <- OFF -> HP, shown with its cutoff). */
   readonly display?: 'dj';
 }

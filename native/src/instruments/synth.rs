@@ -13,7 +13,8 @@
 //! with glide. Ranges go far past "sensible" on purpose.
 
 use crate::drive_comp::{drive_comp_gain, drive_rise};
-use crate::dsp::{crush_levels, crush_step, decay_mul, dynamic_of, midi_to_hz, poly_blep, IdleGate, Svf};
+use crate::dsp::{crush_levels, crush_step, decay_mul, dynamic_of, midi_to_hz, poly_blep, IdleGate, Noise, Svf};
+use crate::lfo::{NoteLfo, NoteRun};
 use crate::js;
 use crate::kind::SoundKind;
 use crate::math::{cos_turn, exp2, sin_rad, sin_turn, tanh};
@@ -285,11 +286,14 @@ struct Voice {
     filter: Svf,
     crush_phase: f64,
     held: f64,
+    /// The note's own run of the track's LFO (RETRIG NOTE), and its cutoff factor this block.
+    lfo: NoteRun,
+    lfo_fmod: f64,
 }
 
 impl Voice {
     fn new() -> Self {
-        Voice { group: -1, freq: 110.0, target_freq: 110.0, velocity: 1.0, vel: 1.0, glide: 1.0, crush_phase: 1.0, env_dyn: 1.0, ..Default::default() }
+        Voice { group: -1, freq: 110.0, target_freq: 110.0, velocity: 1.0, vel: 1.0, glide: 1.0, crush_phase: 1.0, env_dyn: 1.0, lfo_fmod: 1.0, ..Default::default() }
     }
     fn sounding(&self) -> bool {
         self.stage[0] != OFF || self.stage[1] != OFF
@@ -371,6 +375,9 @@ pub struct Synth {
     release_mul: [f64; 2],
     age_counter: u64,
     pitch_mod: f64,
+    /// The track's LFO run per note (RETRIG NOTE; off = the track-wide mods above).
+    note_lfo: NoteLfo,
+    lfo_noise: Noise,
     vib_depth: f64, vib_rate: f64, vib_delay: f64, bend: f64, bend_time: f64, pitch_fx: bool,
     env_link: bool,
     decay1: f64, d_ratio: f64,
@@ -437,6 +444,8 @@ impl Synth {
             release_mul: [0.0; 2],
             age_counter: 0,
             pitch_mod: 1.0,
+            note_lfo: NoteLfo::default(),
+            lfo_noise: Noise::new(0x51f0),
             vib_depth: 0.0, vib_rate: 5.5, vib_delay: 0.3, bend: 0.0, bend_time: 0.08, pitch_fx: false,
             env_link: false,
             decay1: 0.4, d_ratio: 1.0,
@@ -540,6 +549,9 @@ impl Synth {
         v.cut_left = 0;
         v.note_t = 0.0;
         v.vib_ph = 0.0;
+        if self.note_lfo.on {
+            v.lfo.start(&self.note_lfo.shape, &mut self.lfo_noise);
+        }
         self.last_voice = Some(vi);
     }
 
@@ -561,6 +573,18 @@ impl Synth {
 
     pub fn set_pitch_mod(&mut self, semitones: f64) {
         self.pitch_mod = if semitones == 0.0 { 1.0 } else { 2f64.powf(semitones / 12.0) };
+    }
+
+    /// RETRIG NOTE: each note runs its own copy of the track's LFO for pitch and cutoff
+    /// (set every block; `on` false = back to the track-wide mods).
+    pub fn set_note_lfo(&mut self, l: &NoteLfo) {
+        let was = self.note_lfo.on;
+        self.note_lfo = *l;
+        if was && !l.on {
+            for v in &mut self.voices {
+                v.lfo_fmod = 1.0;
+            }
+        }
     }
 
     pub fn set_filter_mod(&mut self, octaves: f64) {
@@ -732,7 +756,10 @@ impl Synth {
     }
 
     fn post_filter(&mut self, l: &mut [f32], r: &mut [f32]) {
-        let fmod = if self.filter_mod == 0.0 { 1.0 } else { 2f64.powf(self.filter_mod) };
+        let mut fmod = if self.filter_mod == 0.0 { 1.0 } else { 2f64.powf(self.filter_mod) };
+        if self.note_lfo.on {
+            fmod *= self.last_voice.map_or(1.0, |k| self.voices[k].lfo_fmod);
+        }
         let fenv = self.last_voice.map_or(0.0, |k| self.voices[k].fenv * self.voices[k].env_dyn);
         for i in 0..l.len() {
             let due = self.post_counter <= 0;
@@ -889,7 +916,8 @@ impl Synth {
                 if uni > 0.0 {
                     self.osc_unison(v, n, w, wf);
                 }
-                self.voice_out(v, out_l, out_r, from, to, fmod, drive_norm);
+                let vf = fmod * v.lfo_fmod;
+                self.voice_out(v, out_l, out_r, from, to, vf, drive_norm);
                 if !v.sounding() {
                     v.amp = [0.0; 2];
                     v.filter.reset();
@@ -912,6 +940,17 @@ impl Synth {
             pm_step = (self.note_pitch(v.note_t + n as f64, ph1) - pm0) / n as f64;
             v.vib_ph = ph1 - ph1.floor();
         }
+        // The note's own LFO run (RETRIG NOTE): its pitch ramped over the block, its cutoff per block.
+        let ramp = self.pitch_fx || self.note_lfo.on;
+        if self.note_lfo.on {
+            let l = self.note_lfo;
+            let y0 = v.lfo.last;
+            let y1 = v.lfo.advance(&l.shape, l.inc, n, &mut self.lfo_noise);
+            let pm1 = (pm0 + pm_step * n as f64) * exp2(l.pitch * y1 / 12.0);
+            pm0 *= exp2(l.pitch * y0 / 12.0);
+            pm_step = (pm1 - pm0) / n as f64;
+            v.lfo_fmod = if l.filter > 0.0 { exp2(l.filter * y1) } else { 1.0 };
+        }
         v.note_t += n as f64;
         let b = &mut self.b;
         for j in 0..n {
@@ -921,7 +960,7 @@ impl Synth {
                     v.freq = v.target_freq;
                 }
             }
-            let dt1 = if self.pitch_fx { v.freq * pitch_mod * (pm0 + pm_step * j as f64) / sr } else { v.freq * pitch_mod / sr };
+            let dt1 = if ramp { v.freq * pitch_mod * (pm0 + pm_step * j as f64) / sr } else { v.freq * pitch_mod / sr };
             v.p1 += dt1;
             if v.p1 >= 1.0 {
                 v.p1 -= 1.0;

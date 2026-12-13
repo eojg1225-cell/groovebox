@@ -237,11 +237,7 @@ pub fn parse_auto_key(key: &str) -> Option<(AutoKind, usize, &str)> {
         "o" => AutoKind::O,
         "b" => AutoKind::B,
         "a" => AutoKind::A,
-        "l" => {
-            // l:<id> (the regex /^(l):()(.+)$/: everything after the first colon).
-            let id = &key[2..];
-            return if id.is_empty() { None } else { Some((AutoKind::L, 0, id)) };
-        }
+        "l" => AutoKind::L,
         _ => return None,
     };
     let index = it.next()?;

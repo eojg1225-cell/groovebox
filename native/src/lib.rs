@@ -16,6 +16,7 @@ pub mod dsp;
 pub mod instruments;
 pub mod js;
 pub mod kind;
+pub mod lfo;
 pub mod math;
 pub mod params;
 pub mod smoother;

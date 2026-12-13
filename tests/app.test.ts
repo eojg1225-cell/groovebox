@@ -33,7 +33,8 @@ function makeApp() {
     flags.set(id, set);
   };
   const panel = new Proxy({}, {
-    get: (_t, k) => (k === 'subscribe' ? (h: (e: ControlEvent) => void) => { handler = h; return noop; }
+    // (A test may put its own method on the panel: the target's own keys first.)
+    get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : k === 'subscribe' ? (h: (e: ControlEvent) => void) => { handler = h; return noop; }
       : k === 'root' ? { classList: { toggle: noop } } : k === 'setButtonFlag' ? setButtonFlag
       : k === 'setLed' ? (i: number, state: string) => { leds[i] = state; }
       : k === 'setButtonText' ? (id: string, html: string) => { texts.set(id, html); } : noop),
@@ -1090,6 +1091,26 @@ describe('RESET with buttons held', () => {
     expect(app.selected).toBe(0);
   });
 
+  it('the LFO view is the selected track\'s own LFO; module 8 holds the POLARITY / CENTRE LOCK switches', () => {
+    const { app, tap, emit, sent } = makeApp();
+    const slots: ({ switch?: boolean } | null)[] = [];
+    (app as unknown as { panel: Record<string, unknown> }).panel.configureKnob = (i: number, slot: { switch?: boolean } | null) => { slots[i] = slot; };
+    tap('ch6');
+    tap('fx4');
+    expect(slots[7]?.switch).toBe(true);
+    expect(slots[15]?.switch).toBe(true);
+    expect(slots[0]?.switch).toBe(false);
+    emit({ type: 'knob', id: 'k8', value: 1 }); // POLARITY flipped (a switch's tap sends its other end)
+    emit({ type: 'knob', id: 'k16', value: 1 }); // CENTRE LOCK on
+    expect(app.project.channels[5].lfo).toMatchObject({ invert: 1, lock: 1 });
+    expect(app.project.channels[4].lfo).toMatchObject({ invert: 0, lock: 0 });
+    expect(sent).toContainEqual({ type: 'setLfo', channel: 5, id: 'lock', value: 1 });
+    tap('ch5');
+    emit({ type: 'knob', id: 'k1', value: 0 }); // RATE: the BASS's
+    expect(app.project.channels[4].lfo.rate).toBe(0);
+    expect(app.project.channels[5].lfo.rate).not.toBe(0);
+  });
+
   it('a held FX / LFO button keeps that bus / the LFO, and its view stays as it was', () => {
     const { app, tap, press, release, emit } = makeApp();
     const priv = app as unknown as { fxView: number };
@@ -1100,7 +1121,7 @@ describe('RESET with buttons held', () => {
     emit({ type: 'knob', id: 'k1', value: 0.7 });
     tap('fx4'); // back to the pages
     const fx2 = JSON.stringify(app.project.buses[1]);
-    const lfo = JSON.stringify(app.project.lfo);
+    const lfo = JSON.stringify(app.project.channels[app.selected].lfo);
     press('fx2');
     press('fx4');
     tap('reset');
@@ -1108,11 +1129,11 @@ describe('RESET with buttons held', () => {
     release('fx4');
     glide(app);
     expect(JSON.stringify(app.project.buses[1])).toBe(fx2);
-    expect(JSON.stringify(app.project.lfo)).toBe(lfo);
+    expect(JSON.stringify(app.project.channels[app.selected].lfo)).toBe(lfo);
     expect(priv.fxView).toBe(0);
     tap('reset'); // nothing held: both go back
     glide(app);
-    expect(JSON.stringify(app.project.lfo)).not.toBe(lfo);
+    expect(JSON.stringify(app.project.channels[app.selected].lfo)).not.toBe(lfo);
   });
 });
 

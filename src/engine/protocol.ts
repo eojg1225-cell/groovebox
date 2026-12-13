@@ -67,9 +67,9 @@ export type MainToWorklet =
   /** Pass a track through FX 1, the drum bus, or not. */
   /** An FX bus parameter (bus 0-1 = FX 1 / 2; BUS_PARAMS id): real units, a TYPE index, a free slot's controls as knob positions. */
   | { type: 'setBus'; bus: number; id: string; value: number }
-  /** LFO setting (rate/shape as option indices, vol / pan 0..1, pitch in semitones, filter in octaves). */
-  | { type: 'setLfo'; id: LfoId; value: number }
-  /** Put a track on / off the LFO. */
+  /** A track's LFO setting (rate/shape as option indices, vol / pan 0..1, pitch in semitones, filter in octaves, POLARITY / CENTRE LOCK 0 / 1). */
+  | { type: 'setLfo'; channel: number; id: LfoId; value: number }
+  /** Put a track on / off its LFO. */
   | { type: 'setLfoTrack'; channel: number; on: boolean }
   /** A track's ARP (engine/arp.ts): on (0 / 1), or MODE / RATE / OCT (option indices). */
   | { type: 'setArp'; channel: number; id: ArpId | 'on'; value: number }

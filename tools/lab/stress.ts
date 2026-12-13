@@ -63,6 +63,6 @@ export function stressProject(): { project: Project; extra: Partial<Record<Sound
   bus(0, { cmp_ratio: 4, cmp_thresh: -20, mod_vol: 0.4, mod_type: 1, mod_depth: 0.8, dly_vol: 0.25, dly_type: 0, dly_fdbk: 0.6 });
   bus(1, { mod_vol: 0.3, mod_type: 0, dly_vol: 0.2, dly_type: 2, vrb_vol: 0.4, vrb_type: 2 });
   bus(2, { drv_vol: 0.6, drv_type: 1, drv_drive: 0.8, dly_vol: 0.4, dly_type: 1, dly_fdbk: 0.95, vrb_vol: 0.3, vrb_type: 2 });
-  Object.assign(p.lfo, { pitch: 0.15, filter: 0.4 });
+  for (const c of p.channels) Object.assign(c.lfo, { pitch: 0.15, filter: 0.4 });
   return { project: p, extra };
 }
