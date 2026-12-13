@@ -1,5 +1,7 @@
 // The App (UI controller) driven through its ControlSurface events, with a stand-in panel.
 import { ARP_PRESETS, defaultArp } from '../src/engine/arp';
+import { LFO_PRESETS, LFO_RATES } from '../src/engine/lfo';
+import { INSTRUMENTS } from '../src/instruments/registry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/ui/App';
 import { createDefaultProject } from '../src/engine/defaultProject';
@@ -1110,6 +1112,39 @@ describe('RESET with buttons held', () => {
     emit({ type: 'knob', id: 'k1', value: 0 }); // RATE: the BASS's
     expect(app.project.channels[4].lfo.rate).toBe(0);
     expect(app.project.channels[5].lfo.rate).not.toBe(0);
+  });
+
+  it('LFO: a tap on RATE = SYNC / FREE (ms, the time kept); ALT = PRESET and DEST / DEPTH', () => {
+    const { app, tap, press, release, emit, sent } = makeApp();
+    const t = () => (app as unknown as { targets: ({ label: string; spec: { options?: readonly string[] } } | null)[] }).targets;
+    tap('ch6');
+    tap('fx4');
+    const lfo = app.project.channels[5].lfo;
+    lfo.rate = LFO_RATES.findIndex((r) => r.name === '1/4');
+    emit({ type: 'tap', id: 'k1' });
+    expect(lfo.free).toBe(1);
+    expect(lfo.ms).toBe(Math.round(4 * 15000 / app.project.bpm)); // a quarter note's time
+    expect(t()[0]?.label).toBe('LFO TIME');
+    emit({ type: 'tap', id: 'k1' });
+    expect(lfo.free).toBe(0);
+    expect(LFO_RATES[lfo.rate].name).toBe('1/4');
+    // ALT: PRESET, DEST / DEPTH.
+    press('func');
+    expect(t()[0]?.label).toBe('LFO PRESET');
+    expect(t()[1]?.label).toBe('LFO DEST');
+    expect(t()[9]?.label).toBe('DEPTH');
+    const names = t()[1]!.spec.options!;
+    const cut = names.findIndex((n) => n === 'CUTOFF');
+    expect(cut).toBeGreaterThan(0);
+    emit({ type: 'knob', id: 'k2', value: cut / (names.length - 1) });
+    expect(lfo.dest).toBe(INSTRUMENTS.pad.params.findIndex((p) => p.id === 'cutoff') + 1);
+    emit({ type: 'knob', id: 'k10', value: 0.75 });
+    expect(lfo.depth).toBeCloseTo(0.5);
+    const pump = LFO_PRESETS.findIndex((p) => p.name === 'PUMP');
+    emit({ type: 'knob', id: 'k1', value: pump / (LFO_PRESETS.length - 1) });
+    release('func');
+    expect(app.project.channels[5].lfo).toMatchObject({ shape: 4, vol: 1, preset: pump, dest: lfo.dest, depth: 0.5 });
+    expect(sent).toContainEqual({ type: 'setLfo', channel: 5, id: 'vol', value: 1 });
   });
 
   it('a held FX / LFO button keeps that bus / the LFO, and its view stays as it was', () => {

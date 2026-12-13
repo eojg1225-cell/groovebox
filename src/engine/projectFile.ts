@@ -24,7 +24,7 @@ import { CHORD_NAMES, MAX_CHORD_NOTES } from './chords';
 import { BPM_MAX, BPM_MIN, GATE_MAX, GATE_MIN, LEVEL_IDS, RING_MAX, RING_MIN } from './mixParams';
 import { toValue } from './params';
 import { METERS, chainBefore85, chainOrders, type InstrumentKind, type PatternSpeed } from './project';
-import { defaultLfo, LFO_RATES, LFO_RETRIG, LFO_SHAPES, type LfoState } from './lfo';
+import { defaultLfo, LFO_PRESETS, LFO_RATES, LFO_RETRIG, LFO_SHAPES, type LfoState } from './lfo';
 
 const FILE_FORMAT = 'groovebox-project';
 
@@ -1327,6 +1327,12 @@ function readLfo(src: unknown, lfo: LfoState): void {
   lfo.send = num(src.send, lfo.send, 0, 1);
   lfo.invert = Math.round(num(src.invert, lfo.invert, 0, 1));
   lfo.lock = Math.round(num(src.lock, lfo.lock, 0, 1));
+  lfo.free = Math.round(num(src.free, lfo.free, 0, 1));
+  lfo.ms = num(src.ms, lfo.ms, 5, 20000);
+  lfo.acc = num(src.acc, lfo.acc, 0, 1);
+  lfo.dest = Math.round(num(src.dest, lfo.dest, 0, 64));
+  lfo.depth = num(src.depth, lfo.depth, -1, 1);
+  lfo.preset = Math.round(num(src.preset, lfo.preset, 0, LFO_PRESETS.length - 1));
 }
 
 /** Before v99, an LFO key `l:<param>` (the shared LFO's). */

@@ -16,7 +16,7 @@ import { gatedLoudness } from '../tools/lab/loudness';
 
 /** The master limiter's ceiling (-1 dBFS; the engine's fx/limiter.rs). */
 const CEILING = Math.pow(10, -1 / 20);
-import { LFO_RATES } from '../src/engine/lfo';
+import { defaultLfo, LFO_RATES } from '../src/engine/lfo';
 
 /** An LFO rate's index by name. */
 const RATE = (name: string) => LFO_RATES.findIndex((r) => r.name === name);
@@ -1169,7 +1169,7 @@ describe('project', () => {
     p.channels[4].bus = 0;
     p.channels[4].lvl1 = 1;
     p.channels[4].lvl4 = 0.25;
-    p.channels[6].lfo = { rate: 7, shape: 5, morph: 0.3, fm: 0.4, vol: 0.4, pitch: 3, filter: 2, pan: 0.5, phase: 0.625, smooth: 0.3, fade: 1, retrig: 1, send: 0.6, invert: 0, lock: 0 };
+    p.channels[6].lfo = { ...defaultLfo(), rate: 7, shape: 5, morph: 0.3, fm: 0.4, vol: 0.4, pitch: 3, filter: 2, pan: 0.5, phase: 0.625, smooth: 0.3, fade: 1, retrig: 1, send: 0.6, invert: 0, lock: 0 };
     p.channels[6].lfoOn = true;
     p.channels[2].patterns[0].steps[6].active = true;
     p.channels[2].patterns[0].steps[6].ring = true;
@@ -1667,6 +1667,52 @@ describe('LFO options', () => {
     // ... and it stays there (the next cycle's high half does not come back).
     expect(peak(once, 26000, 35000)).toBeLessThan(peak(once, 2000, 11000) * 0.6);
     expect(peak(free, 26000, 35000)).toBeGreaterThan(peak(free, 2000, 11000) * 0.6);
+  });
+
+  it('FREE: RATE in ms, whatever the tempo', () => {
+    const l = pad({ free: 1, ms: 250 }, [0], 8); // a 12000-frame square
+    expect(peak(l, 1000, 5000)).toBeGreaterThan(0.01);
+    expect(peak(l, 7000, 11000)).toBeLessThan(1e-3);
+    expect(peak(l, 13000, 17000)).toBeGreaterThan(0.01);
+  });
+
+  it('ACC MOD: a GHOST note moves the LFO less (none at full ACC MOD)', () => {
+    const ghost = (acc: number) => {
+      const p = kickProject([], { bpm: 120 });
+      const c = p.channels[5];
+      noFx(c);
+      c.chord = 0;
+      c.sounds.pad = { ...presetSound('pad', 0), attack: 0.001, attack2: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
+      Object.assign(c.patterns[0].steps[0], { active: true, gate: 8, velocity: 0.45 });
+      c.lfo = { ...c.lfo, rate: RATE('1/4'), shape: 1, vol: 1, acc };
+      c.lfoOn = true;
+      const e = engineWith(p);
+      e.handleMessage({ type: 'transport', playing: true });
+      const l = render(e, 0.6).l;
+      return peak(l, 13000, 23000) / peak(l, 2000, 11000);
+    };
+    expect(ghost(0)).toBeLessThan(0.01); // the low half silent
+    expect(ghost(1)).toBeGreaterThan(0.8); // not moved: about as loud as the high half (the PAD drifts a little)
+  });
+
+  it('DEST / DEPTH: the LFO moves one of the track\'s sound knobs', () => {
+    const cutoff = INSTRUMENTS.pad.params.findIndex((x) => x.id === 'cutoff') + 1;
+    const run = (depth: number) => {
+      const p = kickProject([], { bpm: 120 });
+      const c = p.channels[5];
+      noFx(c);
+      c.chord = 0;
+      c.sounds.pad = { ...presetSound('pad', 0), cutoff: 120, attack: 0.001, attack2: 0.001, sustain: 1, sustain2: 1, release: 0.01, release2: 0.01 };
+      Object.assign(c.patterns[0].steps[0], { active: true, gate: 8 });
+      c.lfo = { ...c.lfo, rate: RATE('1/4'), shape: 1, dest: cutoff, depth };
+      c.lfoOn = true;
+      const e = engineWith(p);
+      e.handleMessage({ type: 'transport', playing: true });
+      const l = render(e, 0.6).l;
+      return peak(l, 4000, 11000) / peak(l, 15000, 23000);
+    };
+    expect(run(0.6)).toBeGreaterThan(2); // the high half opens the filter
+    expect(run(-0.6)).toBeLessThan(0.5); // DEPTH below 0: the other way
   });
 
   it('POLARITY turns the LFO upside down', () => {

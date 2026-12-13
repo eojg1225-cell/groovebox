@@ -395,7 +395,7 @@ pub static FX_BANK_SPECS: [[Spec; 2]; 20] = [
 
 /// A delay's RATE on FREE (a slot's `s<n>_free`): milliseconds.
 pub static FREE_RATE: Spec = Spec { id: "dly_ms", min: 1.0, max: 2000.0, default: 250.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false };
-pub static LFO_PARAMS: [Spec; 15] = [
+pub static LFO_PARAMS: [Spec; 21] = [
     Spec { id: "rate", min: 0.0, max: 23.0, default: 13.0, curve: Curve::Linear, power: 2.0, options: 24, coarse: false },
     Spec { id: "shape", min: 0.0, max: 5.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 6, coarse: true },
     Spec { id: "morph", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -411,6 +411,12 @@ pub static LFO_PARAMS: [Spec; 15] = [
     Spec { id: "fm", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "invert", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
     Spec { id: "lock", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
+    Spec { id: "free", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: false },
+    Spec { id: "ms", min: 5.0, max: 20000.0, default: 500.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
+    Spec { id: "acc", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "dest", min: 0.0, max: 64.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: true },
+    Spec { id: "depth", min: -1.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "preset", min: 0.0, max: 0.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: true },
 ];
 pub static ARP_PARAMS: [Spec; 9] = [
     Spec { id: "mode", min: 0.0, max: 7.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 8, coarse: true },

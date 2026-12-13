@@ -76,7 +76,7 @@ Main -> worklet:
 | `setListenLatency` | `ms` | How late the player hears the engine: live recording lands where heard |
 | `setRouting` | `channel`, `bus` | The bus the track is on (0 = FX 1, 1 = FX 2) |
 | `setBus` | `bus` (0-1 = FX 1 / 2), `id`, `value` | An FX bus parameter (`BUS_PARAMS[bus]` id; real units; a free slot's TYPE an index into `FX_BANK`, its two controls `s<n>_a` / `_b` as knob positions 0-1, `s<n>_free` 1 = a delay's RATE on FREE, in ms on `FREE_RATE`) |
-| `setLfo` | `channel`, `id` (an `LfoState` key), `value` | A track's own LFO (v99) |
+| `setLfo` | `channel`, `id` (an `LfoState` key), `value` | A track's own LFO (v99; `free` / `ms` = FREE RATE in ms, `acc` = ACC MOD, `dest` = a sound parameter's place + 1 (0 = none) moved by `depth`; `preset` is the UI's) |
 | `setLfoTrack` | `channel`, `on` | A track's LFO on / off |
 | `setArp` | `channel`, `id` (`on` / `mode` / `rate` / `oct` / `gate` / `accent` / `src` / `root` / `latch` / `steps`), `value` | A track's ARP (engine/arp.ts): plays when on and MODE is not OFF (or SOURCE is a pattern); GATE in %, `steps` the rhythm's 16 bits |
 | `holdRoll` | `channel`, `on`, `note` | ROLL held (any mode, drums): the track repeats at ROLL RATE, normal velocity, its own hits as set |

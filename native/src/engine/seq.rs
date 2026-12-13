@@ -947,6 +947,7 @@ impl Engine {
             }
         }
         if slide_from < 0.0 {
+            self.lfo_dyn[ch] = crate::dsp::dynamic_of(velocity) as f32;
             self.lfo_trig[ch] = self.lfo_clock;
             self.lfo_lock[ch].reset();
         }

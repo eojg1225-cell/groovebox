@@ -168,6 +168,16 @@ impl Engine {
         }
     }
 
+    /// A sound slot sent again as it stands (its value, LIVE push and LFO DEST).
+    fn reapply_slot(&mut self, ch: usize, k: usize) {
+        let params = params_of(self.current[ch]);
+        if k >= params.len() || k >= LOCK_SLOTS {
+            return;
+        }
+        let x = self.with_offset(ch, k, self.base_value[ch * LOCK_SLOTS + k] as f64);
+        self.apply_param(ch, params[k].id, x);
+    }
+
     fn unlock_slot(&mut self, ch: usize, k: usize) {
         self.lock_applied[ch * LOCK_SLOTS + k] = 0;
         let params = params_of(self.current[ch]);
@@ -360,7 +370,10 @@ impl Engine {
 
     /// A slot's value with the relative LIVE knobs' push added (clamped to its range).
     pub(super) fn with_offset(&self, ch: usize, slot: usize, value: f64) -> f64 {
-        let off = self.offset_norm[ch * LOCK_SLOTS + slot];
+        let mut off = self.offset_norm[ch * LOCK_SLOTS + slot];
+        if self.lfo_dest_slot[ch] == slot as i32 {
+            off += self.lfo_dest_off[ch];
+        }
         if off == 0.0 {
             return value;
         }
@@ -455,6 +468,8 @@ impl Engine {
         self.apply_chain(ch);
         self.type_gain[ch] = kind.map_or(1.0, specs::type_gain) as f32;
         self.live_offsets[ch].clear();
+        self.lfo_dest_slot[ch] = -1;
+        self.lfo_dest_off[ch] = 0.0;
         self.offset_norm[ch * LOCK_SLOTS..(ch + 1) * LOCK_SLOTS].fill(0.0);
         self.lock_applied[ch * LOCK_SLOTS..(ch + 1) * LOCK_SLOTS].fill(0);
         self.glide_pattern[ch] = -1;
@@ -490,6 +505,10 @@ impl Engine {
             }
             self.scratch_l[..n].fill(0.0);
             self.scratch_r[..n].fill(0.0);
+            if self.lfo[ch].free {
+                // FREE: its cycle in ms, whatever the tempo.
+                self.lfo[ch].shape.steps = self.lfo[ch].ms * self.bpm / 15000.0;
+            }
             let l = self.lfo[ch];
             let lfo = l.active() && self.lfo_on[ch] == 1;
             let lb = ch * CHUNK;
@@ -498,12 +517,28 @@ impl Engine {
             }
             let ki = kind_index(kind);
             let lb0 = self.lfo_buf[lb] as f64;
+            // DEST: one of the track's sound knobs pushed by DEPTH x the LFO, once a block.
+            let want = if lfo && l.dests() && (l.dest as usize) < params_of(Some(kind)).len() { l.dest } else { -1 };
+            let had = self.lfo_dest_slot[ch];
+            if want >= 0 || had >= 0 {
+                let off = if want >= 0 { (l.depth * lb0) as f32 } else { 0.0 };
+                if had >= 0 && had != want {
+                    self.lfo_dest_slot[ch] = -1;
+                    self.lfo_dest_off[ch] = 0.0;
+                    self.reapply_slot(ch, had as usize);
+                }
+                if want >= 0 && (want != had || off != self.lfo_dest_off[ch]) {
+                    self.lfo_dest_slot[ch] = want;
+                    self.lfo_dest_off[ch] = off;
+                    self.reapply_slot(ch, want as usize);
+                }
+            }
             {
                 let inst = &mut self.insts[ch][ki];
                 // RETRIG NOTE on a synth: each note runs its own copy for pitch and cutoff.
                 let per_note = lfo && l.retrig && inst.is_synth() && (l.pitch > 0.0 || l.filter > 0.0);
                 if per_note {
-                    inst.set_note_lfo(&NoteLfo { on: true, shape: l.shape, inc, pitch: l.pitch, filter: l.filter });
+                    inst.set_note_lfo(&NoteLfo { on: true, shape: l.shape, inc, pitch: l.pitch, filter: l.filter, acc: l.acc });
                     self.note_lfo_on[ch] = 1;
                 } else if self.note_lfo_on[ch] != 0 {
                     inst.set_note_lfo(&NoteLfo::default());
@@ -716,7 +751,8 @@ impl Engine {
         let k = l.slew(inc);
         let base = ch * CHUNK;
         let mut y = self.lfo_y[ch] as f64;
-        let sign = if l.invert { -1.0 } else { 1.0 };
+        // POLARITY, and ACC MOD: accented notes move it further, GHOST notes less.
+        let sign = if l.invert { -1.0 } else { 1.0 } * (1.0 + self.lfo[ch].acc * self.lfo_dyn[ch] as f64);
         for i in 0..n {
             let t = t0 + i as f64 * inc;
             let pos = t / steps + offset;
@@ -779,6 +815,21 @@ impl Engine {
             "send" => l.send = value,
             "invert" => l.shape.invert = js::round(value) == 1.0,
             "lock" => l.shape.lock = js::round(value) == 1.0,
+            "free" => {
+                l.free = js::round(value) == 1.0;
+                if !l.free {
+                    let steps = self.lfo_rate_steps(self.lfo[ch].rate);
+                    self.lfo[ch].shape.steps = steps;
+                }
+                self.lfo_cycle[ch] = -1.0;
+            }
+            "ms" => {
+                l.ms = value.max(1.0);
+                self.lfo_cycle[ch] = -1.0;
+            }
+            "acc" => l.acc = value,
+            "dest" => l.dest = js::round(value) as i32 - 1,
+            "depth" => l.depth = value,
             _ => {}
         }
     }

@@ -46,7 +46,7 @@
 import type { ControlEvent } from '../controls/ControlSurface';
 import { choice, formatValue, toNorm, toValue, type ParamSpec } from '../engine/params';
 import { GLOBAL_PARAMS, LEVEL_IDS, MIX_FIELD, MIX_PARAMS, type MixId } from '../engine/mixParams';
-import { LFO_LAYOUT, LFO_PARAMS, type LfoId } from '../engine/lfo';
+import { defaultLfo, LFO_ALT_LAYOUT, LFO_LAYOUT, LFO_PARAMS, LFO_PRESET_SPEC, LFO_PRESETS, LFO_RATES, type LfoId } from '../engine/lfo';
 import { BUS_LAYOUT, BUSES, FX_BANK, FX_FAMILIES, FX_LIVE, NUM_BUSES, SLOT_ORDER, busKnob, busParam, canFree, controlStored, controlValue, fxLiveName, rateMs, rateStored, slotFree, slotName, slotType, typeNorm, typeSpec } from '../fx/buses';
 import { CHORD_KNOB, CHORD_NAMES, NOTES_NAMES } from '../engine/chords';
 import {
@@ -1035,7 +1035,7 @@ export class App {
     }
     for (const spec of MIX_PARAMS) list.push({ id: MIX_PREFIX + spec.id, spec: { ...spec, name: this.mixName(c, spec.id) } });
     for (const fx of FX_LIVE) list.push({ id: fx.id, spec: { ...busParam(fx.bus, fx.param)!, name: fxLiveName(fx, this.project.buses[fx.bus]) } });
-    for (const id of ['rate', 'vol', 'pitch', 'filter', 'pan', 'send', 'fm', 'morph', 'phase', 'smooth'] as const) list.push({ id: `lfo:${id}`, spec: LFO_PARAMS[id] });
+    for (const id of ['rate', 'vol', 'pitch', 'filter', 'pan', 'send', 'fm', 'morph', 'phase', 'smooth', 'depth', 'acc'] as const) list.push({ id: `lfo:${id}`, spec: LFO_PARAMS[id] });
     return list;
   }
 
@@ -1084,21 +1084,83 @@ export class App {
     this.send({ type: 'setOffset', channel: ch, id, value: c.liveOffset[id] ?? 0 });
   }
 
+  /**
+   * A knob of track ch's own LFO (v99). RATE: a tap switches SYNC (note values) / FREE (ms),
+   * keeping the time; FREE shows LFO TIME. DEST lists the track's sound knobs (stored as the
+   * parameter's place + 1). PRESET loads a whole LFO but DEST / DEPTH.
+   */
+  private lfoTarget(ch: number, lfoId: LfoId, label?: string, highlight?: boolean, raw = false): KnobTarget | null {
+    const c = this.project.channels[ch];
+    const put = (k: LfoId, v: number) => { c.lfo[k] = v; this.send({ type: 'setLfo', channel: ch, id: k, value: v }); };
+    const saved = () => this.savedChannel(ch)?.lfo ?? c.lfo;
+    if (lfoId === 'preset' && !raw) {
+      return {
+        label: label ?? 'LFO PRESET', spec: LFO_PRESET_SPEC, channel: ch, highlight, key: `${ch}:lfo:preset`,
+        get: () => c.lfo.preset,
+        base: () => saved().preset,
+        set: (v) => {
+          const n = Math.round(v);
+          const next = { ...defaultLfo(), ...LFO_PRESETS[n].set, dest: c.lfo.dest, depth: c.lfo.depth, preset: n };
+          for (const k of Object.keys(next) as LfoId[]) if (k !== 'preset' && next[k] !== c.lfo[k]) put(k, next[k]);
+          c.lfo.preset = n;
+        },
+      };
+    }
+    if (lfoId === 'dest' && !raw) {
+      const kind = c.instrument;
+      const params = kind === 'none' ? [] : INSTRUMENTS[kind].params;
+      const entry = kind === 'none' ? undefined : INSTRUMENTS[kind];
+      // The type's SOUND page knobs (both layers) that move smoothly.
+      const ids = entry ? [...entry.layout, ...entry.funcLayout].filter((x): x is string => !!x && params.some((p) => p.id === x && !p.coarse)) : [];
+      const list = [...new Set(ids)];
+      const toIndex = (stored: number) => Math.max(0, list.indexOf(params[stored - 1]?.id ?? '') + 1);
+      const spec = choice('dest', 'LFO DEST', ['OFF', ...list.map((x) => params.find((p) => p.id === x)!.name)]);
+      return {
+        label: label ?? 'LFO DEST', spec, channel: ch, highlight, key: `${ch}:lfo:dest`,
+        get: () => toIndex(c.lfo.dest),
+        base: () => toIndex(saved().dest),
+        set: (v) => {
+          const n = Math.round(v);
+          put('dest', n > 0 ? params.findIndex((p) => p.id === list[n - 1]) + 1 : 0);
+        },
+      };
+    }
+    const free = lfoId === 'rate' && c.lfo.free === 1 && !raw;
+    const id: LfoId = free ? 'ms' : lfoId;
+    const spec = LFO_PARAMS[id];
+    // RATE: a tap = SYNC / FREE, the time kept (to SYNC: the nearest note value).
+    const tap = lfoId === 'rate' && !raw ? () => {
+      const step = 15000 / this.project.bpm;
+      if (c.lfo.free) {
+        const ms = c.lfo.ms;
+        let best = 0;
+        LFO_RATES.forEach((r, i) => { if (Math.abs(Math.log(r.steps * step / ms)) < Math.abs(Math.log(LFO_RATES[best].steps * step / ms))) best = i; });
+        put('free', 0);
+        put('rate', best);
+        this.flash(`LFO RATE SYNC ${LFO_RATES[best].name}`);
+      } else {
+        const ms = Math.min(20000, Math.max(5, Math.round(LFO_RATES[c.lfo.rate].steps * step)));
+        put('ms', ms);
+        put('free', 1);
+        this.flash(`LFO RATE FREE ${formatValue(LFO_PARAMS.ms, ms)}`);
+      }
+      this.save();
+      this.refreshPanel();
+    } : undefined;
+    return {
+      tap,
+      label: label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:lfo:${id}`, auto: { key: `l:${ch}:${id}` },
+      get: () => c.lfo[id],
+      base: () => saved()[id],
+      set: (v) => put(id, v),
+    };
+  }
+
   private paramTarget(ch: number, id: string, label?: string, highlight?: boolean): KnobTarget | null {
     const c = this.project.channels[ch];
     const fx = FX_LIVE.find((f) => f.id === id);
     if (fx) return { ...this.busTarget(fx.bus, fx.param), label: label ?? fxLiveName(fx, this.project.buses[fx.bus]), channel: ch, highlight };
-    if (id.startsWith('lfo:')) {
-      const lfoId = id.slice(4) as LfoId;
-      const spec = LFO_PARAMS[lfoId];
-      // The track's own LFO (v99).
-      return {
-        label: label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:${id}`, auto: { key: `l:${ch}:${lfoId}` },
-        get: () => c.lfo[lfoId],
-        base: () => (this.savedChannel(ch)?.lfo ?? c.lfo)[lfoId],
-        set: (v) => { c.lfo[lfoId] = v; this.send({ type: 'setLfo', channel: ch, id: lfoId, value: v }); },
-      };
-    }
+    if (id.startsWith('lfo:')) return this.lfoTarget(ch, id.slice(4) as LfoId, label, highlight);
     if (id === 'track:notes') {
       return {
         label: label ?? 'NOTES', spec: choice('notes', 'NOTES', NOTES_NAMES), channel: ch, highlight, key: `${ch}:${id}`,
@@ -1342,7 +1404,7 @@ export class App {
    * the same in RECORD, PLAY and DESIGN. No FUNC layer.
    */
   private sendTargets(k: number): (KnobTarget | null)[] {
-    if (k === 3) return LFO_LAYOUT.map((id) => (id ? this.paramTarget(this.selected, `lfo:${id}`) : null));
+    if (k === 3) return (this.func ? LFO_ALT_LAYOUT : LFO_LAYOUT).map((id) => (id ? this.paramTarget(this.selected, `lfo:${id}`) : null));
     return BUS_LAYOUT[k].map((id) => this.busTarget(k, id));
   }
 
@@ -1572,7 +1634,8 @@ export class App {
     if (this.arpOpen) return step(this.arpTargets()); // no FUNC layer: FUNC (still held) leaves it showing
     if (this.fxView > 0) {
       const bus = this.fxView;
-      return step(this.func ? new Array(KNOB_COUNT).fill(null)
+      // No ALT layer on the buses; the LFO's has PRESET and DEST / DEPTH.
+      return step(this.func && bus <= 2 ? new Array(KNOB_COUNT).fill(null)
         : this.sendTargets(bus - 1).map((t) => t && (bus <= 2 ? { ...t, colour: fxColour() } : { ...t, neutral: true })));
     }
     // STEP EDIT: the RECORD knobs; FUNC = the track's SOUND page (its first layer).
@@ -2289,7 +2352,7 @@ export class App {
       const s = saved.channels[ch];
       if (!s) return;
       for (const id of Object.keys(LFO_PARAMS) as LfoId[]) {
-        const t = this.paramTarget(ch, `lfo:${id}`);
+        const t = this.lfoTarget(ch, id, undefined, undefined, true);
         const key = `${ch}:lfo:${id}`;
         const reset = only ? heldKeys.has(key) || !keep.has(ch) : !keep.has(ch) && !heldKeys.has(key);
         if (reset) fromTarget(t, s.lfo?.[id] ?? LFO_PARAMS[id].defaultValue, true);
@@ -4066,6 +4129,11 @@ export class App {
     this.send({ type: 'setInstrument', channel: ch, kind, sound: { ...patch.sound } });
     this.send({ type: 'setChord', channel: ch, chord: c.chord });
     this.send({ type: 'setNotes', channel: ch, notes: c.notes });
+    // The LFO's DEST was a knob of the old type's.
+    if (c.lfo.dest) {
+      c.lfo.dest = 0;
+      this.send({ type: 'setLfo', channel: ch, id: 'dest', value: 0 });
+    }
     this.save();
     this.flash(`TRACK ${ch + 1}: ${this.kindName(c)}`);
   }
@@ -5458,7 +5526,7 @@ export class App {
     }
     const flag = this.ring ? 'RING' : this.slideArm ? this.slideName : this.dynamic !== 'normal' ? this.dynamic.toUpperCase() : '';
     if (flag && !this.func) return { title: `PLACE ${flag}`, sub: `${this.kindName(this.channel)}: TAP A STEP`, message };
-    if (this.sendOpen && this.func) {
+    if (this.sendOpen && this.func && this.fxView <= 2) {
       const n = this.fxView;
       return { title: `${this.busName(n)} CHANNELS`, sub: '', keys: keys((ch) => this.onBus(this.project.channels[ch], n)), message };
     }

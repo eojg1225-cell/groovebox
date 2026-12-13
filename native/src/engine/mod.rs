@@ -204,6 +204,14 @@ impl Inst {
 #[derive(Clone, Copy)]
 pub(super) struct TrackLfo {
     rate: i32,
+    /// FREE: the cycle in ms (`ms`), not a note value.
+    free: bool,
+    ms: f64,
+    /// ACC MOD: the LFO x (1 + this x the last note's dynamic).
+    acc: f64,
+    /// DEST: a slot of the track's sound (-1 = none), moved by DEPTH (of its knob's range) x the LFO.
+    dest: i32,
+    depth: f64,
     retrig: bool,
     shape: LfoShape,
     vol: f64,
@@ -216,13 +224,17 @@ pub(super) struct TrackLfo {
 
 impl Default for TrackLfo {
     fn default() -> Self {
-        TrackLfo { rate: 0, retrig: false, shape: LfoShape::default(), vol: 0.0, pitch: 0.0, filter: 0.0, pan: 0.0, send: 0.0, fm: 0.0 }
+        TrackLfo { rate: 0, free: false, ms: 500.0, acc: 0.0, dest: -1, depth: 0.0, retrig: false, shape: LfoShape::default(), vol: 0.0, pitch: 0.0, filter: 0.0, pan: 0.0, send: 0.0, fm: 0.0 }
     }
 }
 
 impl TrackLfo {
     fn active(&self) -> bool {
-        self.vol > 0.0 || self.pitch > 0.0 || self.filter > 0.0 || self.pan > 0.0 || self.send > 0.0 || self.fm > 0.0
+        self.vol > 0.0 || self.pitch > 0.0 || self.filter > 0.0 || self.pan > 0.0 || self.send > 0.0 || self.fm > 0.0 || self.dests()
+    }
+
+    fn dests(&self) -> bool {
+        self.dest >= 0 && self.depth != 0.0
     }
 }
 
@@ -526,6 +538,10 @@ pub struct Engine {
     filter_mod_on: [u8; NC],
     fm_mod_on: [u8; NC],
     note_lfo_on: [u8; NC],
+    /// The last note's dynamic (ACC MOD); the DEST push now (of the knob's range) and its slot.
+    lfo_dyn: [f32; NC],
+    lfo_dest_off: [f32; NC],
+    lfo_dest_slot: [i32; NC],
     lfo_noise: Noise,
 }
 
@@ -775,6 +791,9 @@ impl Engine {
             filter_mod_on: [0; NC],
             fm_mod_on: [0; NC],
             note_lfo_on: [0; NC],
+            lfo_dyn: [0.0; NC],
+            lfo_dest_off: [0.0; NC],
+            lfo_dest_slot: [-1; NC],
             lfo_noise: Noise::new(0x1f0),
         }
     }

@@ -289,6 +289,8 @@ struct Voice {
     /// The note's own run of the track's LFO (RETRIG NOTE), and its cutoff factor this block.
     lfo: NoteRun,
     lfo_fmod: f64,
+    /// The note's dynamic (-1 GHOST ... +1 ACCENT), for the LFO's ACC MOD.
+    lfo_dyn: f64,
 }
 
 impl Voice {
@@ -542,6 +544,7 @@ impl Synth {
         v.fattacking = fattack;
         v.fenv = if fattack { 0.0 } else { 1.0 };
         v.env_dyn = 1.0 + ENV_DYNAMIC * dynamic_of(velocity);
+        v.lfo_dyn = dynamic_of(velocity);
         v.fmattacking = fmattack;
         v.fmenv = if fmattack { 0.0 } else { 1.0 };
         v.age = age;
@@ -944,8 +947,9 @@ impl Synth {
         let ramp = self.pitch_fx || self.note_lfo.on;
         if self.note_lfo.on {
             let l = self.note_lfo;
-            let y0 = v.lfo.last;
-            let y1 = v.lfo.advance(&l.shape, l.inc, n, &mut self.lfo_noise);
+            let amt = 1.0 + l.acc * v.lfo_dyn;
+            let y0 = v.lfo.last * amt;
+            let y1 = v.lfo.advance(&l.shape, l.inc, n, &mut self.lfo_noise) * amt;
             let pm1 = (pm0 + pm_step * n as f64) * exp2(l.pitch * y1 / 12.0);
             pm0 *= exp2(l.pitch * y0 / 12.0);
             pm_step = (pm1 - pm0) / n as f64;

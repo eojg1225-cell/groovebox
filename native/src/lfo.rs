@@ -130,4 +130,6 @@ pub struct NoteLfo {
     pub inc: f64,
     pub pitch: f64,
     pub filter: f64,
+    /// ACC MOD: a note's run x (1 + this x its dynamic, -1 GHOST ... +1 ACCENT).
+    pub acc: f64,
 }
