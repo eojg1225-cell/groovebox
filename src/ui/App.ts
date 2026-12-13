@@ -1095,7 +1095,7 @@ export class App {
     const saved = () => this.savedChannel(ch)?.lfo ?? c.lfo;
     if (lfoId === 'preset' && !raw) {
       return {
-        label: label ?? 'LFO PRESET', spec: LFO_PRESET_SPEC, channel: ch, highlight, key: `${ch}:lfo:preset`,
+        label: label ?? LFO_PRESET_SPEC.name, spec: LFO_PRESET_SPEC, channel: ch, highlight, key: `${ch}:lfo:preset`,
         get: () => c.lfo.preset,
         base: () => saved().preset,
         set: (v) => {
@@ -1114,9 +1114,9 @@ export class App {
       const ids = entry ? [...entry.layout, ...entry.funcLayout].filter((x): x is string => !!x && params.some((p) => p.id === x && !p.coarse)) : [];
       const list = [...new Set(ids)];
       const toIndex = (stored: number) => Math.max(0, list.indexOf(params[stored - 1]?.id ?? '') + 1);
-      const spec = choice('dest', 'LFO DEST', ['OFF', ...list.map((x) => params.find((p) => p.id === x)!.name)]);
+      const spec = choice('dest', 'DEST', ['OFF', ...list.map((x) => params.find((p) => p.id === x)!.name)]);
       return {
-        label: label ?? 'LFO DEST', spec, channel: ch, highlight, key: `${ch}:lfo:dest`,
+        label: label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:lfo:dest`,
         get: () => toIndex(c.lfo.dest),
         base: () => toIndex(saved().dest),
         set: (v) => {
@@ -2240,7 +2240,7 @@ export class App {
     return ARP_LAYOUT.map((id): KnobTarget | null => {
       if (id === 'preset') {
         return {
-          label: 'ARP PRESET', spec: ARP_PRESET_SPEC, channel: ch, key: `${ch}:arp:preset`,
+          label: ARP_PRESET_SPEC.name, spec: ARP_PRESET_SPEC, channel: ch, key: `${ch}:arp:preset`,
           get: () => arp().preset,
           base: () => (this.savedChannel(ch)?.arp ?? defaultArp()).preset,
           set: (v) => {

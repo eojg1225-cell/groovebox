@@ -1130,8 +1130,8 @@ describe('RESET with buttons held', () => {
     expect(LFO_RATES[lfo.rate].name).toBe('1/4');
     // ALT: PRESET, DEST / DEPTH.
     press('func');
-    expect(t()[0]?.label).toBe('LFO PRESET');
-    expect(t()[1]?.label).toBe('LFO DEST');
+    expect(t()[0]?.label).toBe('PRESET');
+    expect(t()[1]?.label).toBe('DEST');
     expect(t()[9]?.label).toBe('DEPTH');
     const names = t()[1]!.spec.options!;
     const cut = names.findIndex((n) => n === 'CUTOFF');

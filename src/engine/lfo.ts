@@ -78,9 +78,9 @@ export const LFO_PARAMS: Record<LfoId, ParamSpec> = {
   ms: { id: 'ms', name: 'LFO TIME', min: 5, max: 20000, defaultValue: 500, unit: 'MS', curve: 'exp', decimals: 0 },
   acc: { id: 'acc', name: 'ACC MOD', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
   // DEST's knob lists the track's own sound knobs (App); its value here is the parameter's place + 1.
-  dest: { id: 'dest', name: 'LFO DEST', min: 0, max: 64, defaultValue: 0, unit: '', curve: 'linear', coarse: true },
+  dest: { id: 'dest', name: 'DEST', min: 0, max: 64, defaultValue: 0, unit: '', curve: 'linear', coarse: true },
   depth: { id: 'depth', name: 'DEPTH', min: -1, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
-  preset: { id: 'preset', name: 'LFO PRESET', min: 0, max: 0, defaultValue: 0, unit: '', curve: 'linear', coarse: true },
+  preset: { id: 'preset', name: 'PRESET', min: 0, max: 0, defaultValue: 0, unit: '', curve: 'linear', coarse: true },
 };
 
 /**
@@ -121,4 +121,4 @@ export const LFO_PRESETS: readonly { name: string; set: Partial<LfoState> }[] = 
   { name: 'S+H FILTER', set: { rate: rate('1/16'), shape: 5, filter: 3 } },
   { name: 'SWELL', set: { rate: rate('1 BAR'), shape: 2, filter: 2, retrig: 1, acc: 0.5 } },
 ];
-export const LFO_PRESET_SPEC: ParamSpec = choice('preset', 'LFO PRESET', LFO_PRESETS.map((p) => p.name));
+export const LFO_PRESET_SPEC: ParamSpec = choice('preset', 'PRESET', LFO_PRESETS.map((p) => p.name));

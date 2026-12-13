@@ -83,4 +83,4 @@ export const ARP_PRESETS: readonly { name: string; set: Partial<ArpState> }[] = 
   { name: 'GALLOP', set: { mode: 3, rate: 3, oct: 1, gate: 50, accent: 0, steps: 0xdddd } },
   { name: 'SCATTER', set: { mode: 6, rate: 3, oct: 1, gate: 50, accent: 2, steps: 0xb6db } },
 ];
-export const ARP_PRESET_SPEC = choice('preset', 'ARP PRESET', ARP_PRESETS.map((p) => p.name));
+export const ARP_PRESET_SPEC = choice('preset', 'PRESET', ARP_PRESETS.map((p) => p.name));
