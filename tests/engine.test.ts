@@ -4712,7 +4712,8 @@ describe('AIR (KICK, SNARE)', () => {
     for (const kind of ['kick', 'snare'] as const) {
       const off = hit(kind, { air: 0 });
       expect(off.out, kind).toEqual(off.dry);
-      const on = hit(kind, { air: 1 });
+      // The KICK reaches 12 dB higher since v102: 0.5 = the old full level.
+      const on = hit(kind, { air: kind === 'kick' ? 0.5 : 1 });
       const peak = stats(on.dry).peak, wet = stats(on.wet).peak;
       expect(wet, kind).toBeGreaterThan(peak * 0.1); // audible: within 20 dB
       expect(wet, kind).toBeLessThan(peak * 0.5); // under the hit
@@ -4743,7 +4744,7 @@ describe('AIR (KICK, SNARE)', () => {
 
   it("the KICK's AIR keeps out of the low end (its fixed EQ)", () => {
     // A pure sub body (no click): next to nothing comes back.
-    const sub = hit('kick', { air: 1, c_level: 0, t_sweep: 0, drive: 1 });
+    const sub = hit('kick', { air: 0.5, c_level: 0, t_sweep: 0, drive: 1 }); // the old full level (v102)
     expect(stats(sub.wet).peak).toBeLessThan(stats(sub.dry).peak * 0.03);
   });
 
@@ -4801,6 +4802,22 @@ describe('AIR (KICK, SNARE)', () => {
     const rt = (x: number, max: number) => 0.03 * Math.pow(max / 0.03, x);
     expect(rt(back.channels[2].sounds.hat!.hairsize, 3)).toBeCloseTo(1.2, 6);
     expect(back.channels[3].liveFunc).toEqual(['mix:volume', 'air']);
+  });
+
+  it('v102: the KICK\'s AIR LVL reaches 12 dB higher; a saved KICK AIR (value, locks, SONG lane) is halved, so it plays as saved', () => {
+    const stored = JSON.parse(JSON.stringify(toStored(createDefaultProject())));
+    stored.version = 101;
+    stored.channels[0].sounds.kick.air = 0.6;
+    stored.channels[0].patterns[0].steps = [{ i: 0, n: 33, l: { air: 0.8 } }];
+    stored.song = { ...(stored.song ?? {}), a: { 's:0:air': [[0, 0.4]] } };
+    const back = fromStored(stored)!;
+    expect(back.channels[0].sounds.kick!.air).toBeCloseTo(0.3, 9);
+    expect(back.channels[0].patterns[0].steps[0].locks).toEqual({ air: 0.4 });
+    expect(back.song.auto?.['s:0:air']).toEqual([[0, 0.2]]);
+    // AIR 1 = 4x the room AIR 0.5 gives (the old full level), which can now pass the hit.
+    const full = hit('kick', { air: 1 }), old = hit('kick', { air: 0.5 });
+    expect(stats(full.wet).peak / stats(old.wet).peak).toBeCloseTo(4, 1);
+    expect(stats(full.wet).peak).toBeGreaterThan(stats(full.dry).peak * 0.6); // within ~4 dB of the hit
   });
 });
 

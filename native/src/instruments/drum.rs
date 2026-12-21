@@ -95,7 +95,8 @@ struct Voice {
 fn voice(kind: SoundKind) -> Voice {
     let base = Voice { balance: ("t", "c"), ring_extra: 0.6, relative: false, rise: Some(drive_rise(kind)), air: None, hat: false, snare: false };
     match kind {
-        SoundKind::Kick => Voice { air: Some((300.0, 1400.0, 3.45, false)), ..base },
+        // KICK: AIR LVL reaches 12 dB higher than before v102 (gain x4), so the room can match the hit.
+        SoundKind::Kick => Voice { air: Some((300.0, 1400.0, 13.8, false)), ..base },
         SoundKind::Snare => Voice { balance: ("t", "m"), snare: true, air: Some((600.0, 5000.0, 2.0, false)), ..base },
         SoundKind::Hat => Voice { balance: ("c", "m"), hat: true, air: Some((3000.0, 14000.0, 1.0, true)), ..base },
         // PERC (v96): the HAT's natural room (no envelope, AIR SIZE = its RT60), voiced for toms,

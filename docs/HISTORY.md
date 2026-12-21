@@ -235,3 +235,4 @@ M2 (mixer + FX) mostly done. Done: sequencer (gates, ties incl. across the loop 
 - LFO round (2026-12-13, v101): a tap on LFO RATE = FREE (ms), ACC MOD (accented notes modulate more, GHOST less), an ALT layer with LFO PRESET and DEST / DEPTH (any smooth SOUND knob of the track as a destination).
 - ALT hints (2026-12-21): the COPY and function screens (CLEAR, SCALE, ARP RHYTHM, flag placing, a bus's channels) say in a small line at the foot what ALT does there.
 - STEP EDIT move (2026-12-21): ◀ ▶ move the primed note a step earlier / later (length, flags, locks with it; overwriting where it lands); ALT + ◀ ▶ = its tie (was ◀ ▶).
+- KICK AIR louder (2026-12-21, v102): AIR LVL reaches 12 dB higher (room gain x4), so the room can come up near the hit for DRIVE / COMP to blow out; saved KICK AIR values halved on load, so they play as saved.

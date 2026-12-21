@@ -746,6 +746,16 @@ function chainV85(p: Project): void {
  * saved AIR SIZE (values, trims, step locks, SONG lanes) moves to the place giving the same time.
  */
 const HAIR_V95 = Math.log(1.2 / 0.03) / Math.log(3 / 0.03);
+/**
+ * v102: the KICK's AIR LVL reaches 12 dB higher (its room gain x4, on the knob's square law),
+ * so a saved KICK AIR (values, trims, step locks, SONG lanes; USER patches too) is halved and
+ * plays as saved.
+ */
+const AIR_KICK_V102 = 0.5;
+function airKickV102(values: Record<string, number>): void {
+  if (typeof values.air === 'number') values.air *= AIR_KICK_V102;
+}
+
 function hairSizeV95(values: Record<string, number>): void {
   if (typeof values.hairsize === 'number') values.hairsize *= HAIR_V95;
 }
@@ -851,6 +861,7 @@ function locksV70(kind: InstrumentKind, locks: Record<string, number>, version: 
   if (version < 94) bitsV94(locks);
   if (version >= 87 && version < 97) for (const key in locks) if (isTypeKeyV97(key)) locks[key] = typeV97(locks[key]);
   if (version < 95 && kind === 'hat') hairSizeV95(locks);
+  if (version < 102 && kind === 'kick') airKickV102(locks);
   // v96: PERC's AIR is the natural room (AIR SIZE): a v95 PERC's AIR TAIL locks go.
   if (version < 96 && kind === 'perc') delete locks.airsize;
   if (version < 76 && CZ_KINDS_V76.includes(kind)) delete locks.intensity;
@@ -884,6 +895,7 @@ function readSound(kind: SoundKind, x: unknown, version: number, base: Record<st
   // v94: BITS takes CRUSH (stored as if it had been saved, so TIMBRE's value below leaves it).
   if (version < 94 && typeof values.crush === 'number' && typeof values.bits !== 'number') values.bits = sound.bits = sound.crush;
   if (version < 95 && kind === 'hat' && typeof values.hairsize === 'number') values.hairsize = sound.hairsize = values.hairsize * HAIR_V95;
+  if (version < 102 && kind === 'kick' && typeof values.air === 'number') values.air = sound.air = values.air * AIR_KICK_V102;
   const hidden = hiddenSound(kind, sound, specs);
   for (const id in hidden) if (typeof values[id] !== 'number') sound[id] = hidden[id];
   if (version < 77) fmCompV77(kind, sound);
@@ -1170,6 +1182,7 @@ function readTrims(kind: SoundKind, sound: Record<string, number>, x: unknown, v
   if (version < 94) bitsV94(trims);
   if (version < 95 && kind === 'hat' && isObj(x)) hairSizeV95(trims);
   if (version < 99) sweepTrimV99(kind, sound, trims);
+  if (version < 102 && kind === 'kick' && isObj(x)) airKickV102(trims);
   pruneTrims(sound, trims, hiddenSound(kind, sound, specs), pageParams(kind));
   return trims;
 }
@@ -1538,6 +1551,12 @@ export function fromStored(data: unknown): Project | null {
     for (const key of Object.keys(p.song.auto)) {
       const t = parseAutoKey(key);
       if (t?.kind === 's' && t.id === 'airsize' && p.channels[t.index]?.instrument === 'perc') delete p.song.auto[key];
+    }
+  }
+  if (version < 102 && p.song.auto) {
+    for (const key of Object.keys(p.song.auto)) {
+      const t = parseAutoKey(key);
+      if (t?.kind === 's' && t.id === 'air' && p.channels[t.index]?.instrument === 'kick') p.song.auto[key] = p.song.auto[key].map(([at, v]) => [at, v * AIR_KICK_V102]);
     }
   }
   if (version < 95 && p.song.auto) {
