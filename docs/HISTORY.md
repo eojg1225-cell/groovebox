@@ -234,3 +234,4 @@ M2 (mixer + FX) mostly done. Done: sequencer (gates, ties incl. across the loop 
 - ARP round (2026-12-13, v100): SOURCE = a pattern of the track played from ROOT and moved in key by the held note (a new key moves it in time), LATCH and ON as the view's switches, UP&DN, GATE, ACCENT every n-th, the rhythm on the strip (STRIP in the ARP view), ARP PRESETS.
 - LFO round (2026-12-13, v101): a tap on LFO RATE = FREE (ms), ACC MOD (accented notes modulate more, GHOST less), an ALT layer with LFO PRESET and DEST / DEPTH (any smooth SOUND knob of the track as a destination).
 - ALT hints (2026-12-21): the COPY and function screens (CLEAR, SCALE, ARP RHYTHM, flag placing, a bus's channels) say in a small line at the foot what ALT does there.
+- STEP EDIT move (2026-12-21): ◀ ▶ move the primed note a step earlier / later (length, flags, locks with it; overwriting where it lands); ALT + ◀ ▶ = its tie (was ◀ ▶).

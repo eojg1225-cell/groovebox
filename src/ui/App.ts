@@ -2092,8 +2092,12 @@ export class App {
       // STEPS / BAR mode: ◀ / ▶ = through the bars (STEPS: strip taps switch steps on / off).
       this.changeBar(id === 'cur+' ? 1 : -1);
     } else if ((id === 'cur-' || id === 'cur+') && this.stepEdit) {
-      // STEP EDIT: the primed step's note one step longer / shorter (a tap moves the prime).
-      this.tieEdited(id === 'cur+' ? 1 : -1);
+      // STEP EDIT: ◀ ▶ = the primed note a step earlier / later; ALT + ◀ ▶ = its tie a step
+      // shorter / longer (a tap moves the prime).
+      if (this.func) {
+        if (this.funcHeld) this.funcUsed = true; // not a latching tap
+        this.tieEdited(id === 'cur+' ? 1 : -1);
+      } else this.moveEdited(id === 'cur+' ? 1 : -1);
     } else if ((id === 'cur-' || id === 'cur+') && this.autoSteps) {
       // SONG RECORD: the primed step one on (not while knobs wait on it).
       this.stepPrime(id === 'cur+' ? 1 : -1);
@@ -3448,6 +3452,67 @@ export class App {
     if (this.primed) this.primed.view = endBar === Math.floor(at / 16) ? undefined : endBar;
     this.relabel(`TIE STEP ${index + 1}`);
     this.flash(`STEP ${index + 1}: ${lo === hi ? lo : `${lo}-${hi}`} STEP${hi > 1 ? 'S' : ''} LONG`);
+  }
+
+  /**
+   * STEP EDIT ◀ ▶: the primed step's note (on a tied-over step: the note tied over it) one step
+   * earlier / later, with all it holds (notes, length, flags, locks); steps the time signature
+   * leaves out are passed over, round the loop end. It overwrites what is where it lands (and,
+   * on a one-note track, what its tie now covers); the step it left is empty, whether a step
+   * plays (STEPS) stays each step's own; the primed step goes with it.
+   */
+  private moveEdited(delta: number): void {
+    if (this.waiting) {
+      this.flash('LOCK OR CANCEL FIRST');
+      return;
+    }
+    const pattern = this.pattern;
+    const len = pattern.length;
+    const at = this.primed?.cell ?? -1;
+    if (at < 0 || at >= len) return;
+    const own = pattern.steps[at];
+    const from = own.active || own.rest || own.locks ? at : this.primedNote();
+    if (from < 0) {
+      this.flash('NOTHING TO MOVE: TAP A NOTE');
+      return;
+    }
+    let to = from;
+    for (let n = 0; n < len; n++) {
+      to = (((to + delta) % len) + len) % len;
+      if (this.plays(to)) break;
+    }
+    if (to === from) return;
+    const steps = pattern.steps;
+    const moved = JSON.parse(JSON.stringify(steps[from])) as Step;
+    if (steps[to].flip) moved.flip = true;
+    else delete moved.flip;
+    const left = emptyStep(steps[from].note);
+    if (steps[from].flip) left.flip = true;
+    steps[from] = left;
+    steps[to] = moved;
+    this.sendStep(from, left);
+    this.sendStep(to, moved);
+    if (moved.active && !this.stepChords(this.channel)) {
+      // A one-note track: what the moved note's tie now covers goes, as a tie in step entry.
+      for (let i = 1; i < Math.min(moved.gate, len); i++) {
+        const k = (to + i) % len;
+        const covered = steps[k];
+        if (!covered.active && !covered.rest && !covered.locks) continue;
+        covered.active = false;
+        covered.rest = false;
+        delete covered.locks;
+        this.sendStep(k, covered);
+      }
+    }
+    this.tidyRests();
+    pattern.notesDirty = true;
+    if (this.primed) {
+      this.primed.cell = to;
+      this.primed.view = undefined;
+    }
+    this.save();
+    this.relabel(`MOVE STEP ${from + 1}`);
+    this.flash(`STEP ${from + 1} TO ${to + 1}`);
   }
 
   /**
@@ -5262,8 +5327,10 @@ export class App {
     // ◀ ▶ tie a note while one is held in step entry, and the primed step's in STEP EDIT.
     const tying = !song && !this.menu && !this.projMenu && !this.barHeld && !this.stepsMode && !this.barsMode && (this.stepEdit || !!this.entry || (!!this.stroke && this.stripDown.size > 0));
     const semis = this.scaleKeys;
-    this.panel.setButtonText('cur-', semis ? '◀<small>−1 ST</small>' : tying ? '◀<small>TIE −</small>' : '◀');
-    this.panel.setButtonText('cur+', semis ? '▶<small>+1 ST</small>' : tying ? '▶<small>TIE +</small>' : '▶');
+    // STEP EDIT: ◀ ▶ move the primed note, ALT + ◀ ▶ tie it.
+    const moving = tying && this.stepEdit && !this.func;
+    this.panel.setButtonText('cur-', semis ? '◀<small>−1 ST</small>' : moving ? '◀<small>MOVE</small>' : tying ? '◀<small>TIE −</small>' : '◀');
+    this.panel.setButtonText('cur+', semis ? '▶<small>+1 ST</small>' : moving ? '▶<small>MOVE</small>' : tying ? '▶<small>TIE +</small>' : '▶');
     if (song) {
       // REST = an empty bar, STEP EDIT = clip lengths, ▼ ▲ = the next / previous track.
       for (const id of ['ring', 'slide', 'dyn:accent', 'dyn:ghost']) {

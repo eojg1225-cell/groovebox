@@ -48,7 +48,9 @@ function makeApp() {
   const release = (id: string) => handler({ type: 'button', id, pressed: false });
   const tap = (id: string) => { press(id); release(id); };
   const emit = (e: ControlEvent) => handler(e);
-  return { app, sent, press, release, tap, flags, leds, texts, emit };
+  /** ALT held for one tap (used, so it does not latch). */
+  const altTap = (id: string) => { press('func'); tap(id); release('func'); };
+  return { app, sent, press, release, tap, flags, leds, texts, emit, altTap };
 }
 
 beforeEach(() => {
@@ -559,7 +561,7 @@ describe('SCALE keys, STEP EDIT notes, drum ties', () => {
   });
 
   it('drum lane: hold a step + ▶ ◀ ties it (a held hit stays and ties); STEP EDIT ties drums too', () => {
-    const { app, tap, press, release } = makeApp();
+    const { app, tap, press, release, altTap } = makeApp();
     tap('mode:record');
     tap('ch1');
     press('step1'); // adds a hit
@@ -576,7 +578,7 @@ describe('SCALE keys, STEP EDIT notes, drum ties', () => {
     tap('step5');
     tap('stepedit');
     tap('step5'); // prime it (step 1 was primed on entry)
-    tap('cur+');
+    altTap('cur+');
     expect(steps(app, 0)[4].gate).toBe(2);
   });
 });
@@ -1464,7 +1466,7 @@ describe('REST and ties', () => {
 
 describe('STEP EDIT: ties', () => {
   it('the strip shows the steps (notes, ties); ◀ ▶ make the primed note a step longer / shorter, shown as a tie (a longer tie clears what it covers)', () => {
-    const { app, tap, flags, leds } = makeApp();
+    const { app, tap, flags, leds, altTap } = makeApp();
     tap('mode:record');
     tap('ch5'); // BASS
     const steps = app.project.channels[4].patterns[0].steps;
@@ -1475,27 +1477,50 @@ describe('STEP EDIT: ties', () => {
     expect(flags.get('step1')?.has('lit')).toBe(true);
     expect(flags.get('step1')?.has('accent')).toBe(true);
     expect(flags.get('step3')?.has('lit')).toBe(true);
-    tap('cur+');
+    altTap('cur+');
     expect(steps[0].gate).toBe(2);
     app.updateFrame(0);
     expect(flags.get('step2')?.has('tie')).toBe(true); // shown on the strip
     expect(leds.slice(0, 3)).toEqual(['cursor', 'cursor', '']);
-    tap('cur+'); // over step 3: its note goes
+    altTap('cur+'); // over step 3: its note goes
     expect(steps[0].gate).toBe(3);
     expect(steps[2].active).toBe(false);
-    tap('cur-');
+    altTap('cur-');
     expect(steps[0].gate).toBe(2);
     tap('step2'); // a tied-over step: ◀ ▶ work on the note tied over it
-    tap('cur+');
+    altTap('cur+');
     expect(steps[0].gate).toBe(3);
     tap('step5'); // nothing there
-    tap('cur+');
+    altTap('cur+');
     expect(steps[4].active).toBe(false);
     expect((app as unknown as { message: string }).message).toBe('NO NOTE HERE: TAP A NOTE');
   });
 
+  it('◀ ▶ move the primed note (its length, flags and locks with it), overwriting where it lands; the prime follows', () => {
+    const { app, tap, texts } = makeApp();
+    tap('mode:record');
+    tap('ch5'); // BASS
+    const st = app.project.channels[4].patterns[0].steps;
+    st[0] = { ...st[0], active: true, note: 40, gate: 2, accent: true, locks: { cutoff: 0.3 } };
+    st[3] = { ...st[3], active: true, note: 50 };
+    tap('stepedit'); // step 1 primed
+    expect(texts.get('cur+')).toBe('▶<small>MOVE</small>');
+    tap('cur+');
+    expect(st[0].active).toBe(false);
+    expect(st[0].locks).toBeUndefined();
+    expect(st[1]).toMatchObject({ active: true, note: 40, gate: 2, accent: true, locks: { cutoff: 0.3 } });
+    tap('cur+'); // onto step 3: its tie now covers step 4, whose note goes
+    expect(st[2]).toMatchObject({ active: true, note: 40 });
+    expect(st[3].active).toBe(false);
+    tap('cur-');
+    tap('cur-');
+    tap('cur-'); // round the loop end
+    expect(st[15]).toMatchObject({ active: true, note: 40 });
+    expect(st.slice(0, 15).some((s) => s.active)).toBe(false);
+  });
+
   it('a tie past the bar line (or round the loop into bar 1): the strip shows the bar it ends in', () => {
-    const { app, press, release, tap, flags, texts } = makeApp();
+    const { app, press, release, tap, flags, texts, altTap } = makeApp();
     tap('mode:record');
     tap('ch5'); // BASS
     const p = app.project.channels[4].patterns[0];
@@ -1503,25 +1528,25 @@ describe('STEP EDIT: ties', () => {
     Object.assign(p.steps[14], { active: true, note: 40, gate: 1 });
     tap('stepedit');
     tap('step15');
-    tap('cur+');
+    altTap('cur+');
     app.updateFrame(0);
     expect(texts.get('steppage')).toContain('1/4'); // still in bar 1
-    tap('cur+'); // 3 steps: into bar 2
+    altTap('cur+'); // 3 steps: into bar 2
     app.updateFrame(0);
     expect(p.steps[14].gate).toBe(3);
     expect(texts.get('steppage')).toContain('2/4');
     expect(flags.get('step1')?.has('tie')).toBe(true); // step 17
-    tap('cur-');
+    altTap('cur-');
     app.updateFrame(0);
     expect(texts.get('steppage')).toContain('1/4'); // back in bar 1
     // Bar 4's last step tied round the loop into bar 1 (as B's lead-in into B).
     Object.assign(p.steps[63], { active: true, note: 43, gate: 1 });
     press('steppage');
-    for (let i = 0; i < 3; i++) tap('cur+');
+    for (let i = 0; i < 3; i++) altTap('cur+');
     release('steppage');
     tap('step16');
-    tap('cur+');
-    tap('cur+');
+    altTap('cur+');
+    altTap('cur+');
     app.updateFrame(0);
     expect(p.steps[63].gate).toBe(3);
     expect(p.steps[0].active).toBe(false);
@@ -1530,7 +1555,7 @@ describe('STEP EDIT: ties', () => {
   });
 
   it('PAD: every note on the primed step gets a step longer, each by its own length', () => {
-    const { app, tap } = makeApp();
+    const { app, tap, altTap } = makeApp();
     tap('mode:record');
     tap('ch6'); // PAD
     const c = app.project.channels[5];
@@ -1538,7 +1563,7 @@ describe('STEP EDIT: ties', () => {
     const steps = c.patterns[0].steps;
     setStepNotes(steps[0], [{ note: 57, gate: 1 }, { note: 60, gate: 3 }]);
     tap('stepedit');
-    tap('cur+');
+    altTap('cur+');
     expect(stepNotes(steps[0]).map((n) => n.gate)).toEqual([2, 4]);
   });
 });
