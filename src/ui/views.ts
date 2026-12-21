@@ -414,6 +414,8 @@ export interface CopyView {
   hint: string;
   /** Where copies went this time (`> BAR 3 / BAR 4`). */
   done: string;
+  /** What ALT does here, small at the foot ('' = nothing). */
+  alt: string;
   message: string;
   ink: Ink;
 }
@@ -429,6 +431,7 @@ export function drawCopyView(s: PixelScreen, v: CopyView): void {
   centre(30, v.title, INK.hi, 4);
   centre(70, v.message || v.hint, v.message ? INK.warn : v.ink.hi);
   if (v.done) centre(90, v.done, INK.mid);
+  if (v.alt) centre(116, v.alt, INK.mid);
 }
 
 /**
@@ -441,6 +444,8 @@ export interface FunctionView {
   /** One short line under the title ('' = none). */
   sub: string;
   keys?: { label: string; on: boolean }[];
+  /** What ALT does here, small at the foot ('' / missing = nothing). */
+  alt?: string;
   /** A flash (as the header's), '' = none. */
   message: string;
 }
@@ -482,6 +487,7 @@ export function drawFunctionView(s: PixelScreen, v: FunctionView): void {
   }
   if (v.sub) centre(keys.length ? 84 : 76, v.sub, INK.mid);
   if (v.message) centre(104, v.message, INK.warn);
+  if (v.alt) centre(116, v.alt, INK.mid);
 }
 
 export interface ProjectView {

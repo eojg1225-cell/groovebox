@@ -3296,7 +3296,9 @@ export class App {
       hint = this.func ? 'SOUND ONLY: TAP A-H OR A TRACK' : 'TO: TAP A-H OR A TRACK';
     }
     const done = this.copyTargets.length ? `> ${this.copyTargets.slice(-6).join(' / ')}` : '';
-    return { title, sub, hint, done, message: performance.now() < this.messageUntil ? this.message : '', ink: inkOf(this.trackColour(this.selected)) };
+    // ALT at the target copies only the sound (a pattern or a track picked).
+    const alt = src?.kind === 'bar' || src?.kind === 'step' ? '' : this.func ? 'ALT HELD: THE SOUND ONLY' : 'ALT + A-H / TRACK = SOUND ONLY';
+    return { title, sub, hint, done, alt, message: performance.now() < this.messageUntil ? this.message : '', ink: inkOf(this.trackColour(this.selected)) };
   }
 
   /** A track's (edited) pattern length, here and in the engine. */
@@ -5515,20 +5517,23 @@ export class App {
     }
     if (this.scaleHeld) {
       return this.scaleAlt
-        ? { title: 'CHOOSE KEY', sub: this.scaleName(), message }
-        : { title: 'CHOOSE NOTE', sub: this.stepEdit && this.primedNote() >= 0 ? 'THE PRIMED NOTE' : `KEYS FROM ${noteName(this.keyNote(this.selected, 0))}`, message };
+        ? { title: 'CHOOSE KEY', sub: this.scaleName(), alt: 'TAP = MIN / CHR', message }
+        : { title: 'CHOOSE NOTE', sub: this.stepEdit && this.primedNote() >= 0 ? 'THE PRIMED NOTE' : `KEYS FROM ${noteName(this.keyNote(this.selected, 0))}`, alt: 'ALT + SCALE = CHOOSE KEY', message };
     }
-    if (this.arpSteps) return { title: 'ARP RHYTHM', sub: `${this.kindName(this.channel)}: TAP A STEP`, message };
+    if (this.arpSteps) return { title: 'ARP RHYTHM', sub: `${this.kindName(this.channel)}: TAP A STEP`, alt: 'ALT + ARP = ON / OFF', message };
     if (this.barsMode) return { title: 'ADD/REMOVE BARS', sub: '', keys: keys((ch) => ch < this.pageCount()), message };
     if (this.stepsMode) {
       const pages = this.pageCount();
       return { title: 'STEPS ON/OFF', sub: `BAR ${this.visiblePage(this.selected) + 1}/${pages}: TAP A STEP`, message };
     }
     const flag = this.ring ? 'RING' : this.slideArm ? this.slideName : this.dynamic !== 'normal' ? this.dynamic.toUpperCase() : '';
-    if (flag && !this.func) return { title: `PLACE ${flag}`, sub: `${this.kindName(this.channel)}: TAP A STEP`, message };
+    if (flag && !this.func) {
+      const alt = this.ring || this.slideArm ? `ALT + ${flag} = STOP PLACING` : `ALT + ${flag} = ALL NOTES`;
+      return { title: `PLACE ${flag}`, sub: `${this.kindName(this.channel)}: TAP A STEP`, alt, message };
+    }
     if (this.sendOpen && this.func && this.fxView <= 2) {
       const n = this.fxView;
-      return { title: `${this.busName(n)} CHANNELS`, sub: '', keys: keys((ch) => this.onBus(this.project.channels[ch], n)), message };
+      return { title: `${this.busName(n)} CHANNELS`, sub: '', alt: 'ALT + TRACK = PUT ON', keys: keys((ch) => this.onBus(this.project.channels[ch], n)), message };
     }
     return null;
   }

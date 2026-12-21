@@ -1415,6 +1415,7 @@ describe('COPY: hold COPY, tap what, then where', () => {
     press('copy');
     tap('patA');
     expect(app.copyView().title).toBe('COPY PATTERN A');
+    expect(app.copyView().alt).toBe('ALT + A-H / TRACK = SOUND ONLY'); // the ALT job, small
     tap('patC');
     expect(kick.patterns[2].steps[2].active).toBe(true);
     tap('cancel');
@@ -2585,6 +2586,7 @@ describe('keys doing another job: the screen and the panel say so', () => {
     press('func');
     const v = app.functionView()!;
     expect(v.title).toBe('FX 1 CHANNELS');
+    expect(v.alt).toBe('ALT + TRACK = PUT ON');
     expect(v.keys!.map((k) => k.on)).toEqual(app.project.channels.map((c) => c.bus === 0));
     tap('ch5'); // ALT + a track: onto this bus (ALT used, not latched); every track is on one of the two
     release('func');
@@ -2599,6 +2601,7 @@ describe('keys doing another job: the screen and the panel say so', () => {
     expect(flags.get('step1')?.has('clearable')).toBe(false);
     press('scale');
     expect(app.functionView()!.title).toBe('CHOOSE NOTE');
+    expect(app.functionView()!.alt).toBe('ALT + SCALE = CHOOSE KEY');
     release('scale');
     press('func');
     press('scale');
@@ -2607,6 +2610,7 @@ describe('keys doing another job: the screen and the panel say so', () => {
     release('func');
     tap('dyn:accent');
     expect(app.functionView()!.title).toBe('PLACE ACCENT');
+    expect(app.functionView()!.alt).toBe('ALT + ACCENT = ALL NOTES');
     tap('dyn:accent');
     expect(app.functionView()).toBeNull();
   });
