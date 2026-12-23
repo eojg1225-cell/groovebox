@@ -381,6 +381,26 @@ describe('the knobs above the knob panel: MASTER / TEMPO and the track\'s four F
     expect(bus.s2_free).toBe(0);
   });
 
+  it('a tap on DRIVE switches DIST / TAPE (part of the pattern\'s sound), the amount kept; in SONG it is not kept', () => {
+    const { app, emit, tap, sent } = makeApp();
+    tap('mode:design');
+    tap('ch1');
+    tap('func'); // ALT layer: DRIVE on module 7 top
+    const targets = () => (app as unknown as { targets: ({ label: string; spec: { id: string }; tap?: () => void } | null)[] }).targets;
+    const k = targets().findIndex((t) => t?.spec.id === 'drive');
+    expect(k).toBeGreaterThanOrEqual(0);
+    expect(targets()[k]!.label).toBe('DRIVE');
+    const kick = app.project.channels[0];
+    const amount = kick.sounds.kick!.drive;
+    emit({ type: 'tap', id: `k${k + 1}` });
+    expect(kick.sounds.kick!.drvmode).toBe(1);
+    expect(kick.sounds.kick!.drive).toBe(amount);
+    expect(targets()[k]!.label).toBe('TAPE DRV');
+    expect(sent).toContainEqual({ type: 'setSound', channel: 0, pattern: kick.activePattern, id: 'drvmode', value: 1 });
+    emit({ type: 'tap', id: `k${k + 1}` });
+    expect(kick.sounds.kick!.drvmode).toBe(0);
+  });
+
   it('a tap on any time control switches SYNC / FREE (MOD RATE in Hz, STUTTER SLICE / HOLD in ms); TAPE STOP EVERY has none', () => {
     const { app, emit, tap } = makeApp();
     tap('mode:play');

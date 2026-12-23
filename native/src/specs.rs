@@ -3,7 +3,7 @@
 use crate::kind::SoundKind;
 use crate::params::{Curve, Spec};
 
-pub static KICK_PARAMS: [Spec; 25] = [
+pub static KICK_PARAMS: [Spec; 26] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.95, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -29,8 +29,9 @@ pub static KICK_PARAMS: [Spec; 25] = [
     Spec { id: "octave", min: 0.0, max: 8.0, default: 4.0, curve: Curve::Linear, power: 2.0, options: 9, coarse: true },
     Spec { id: "air", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "airsize", min: 0.0, max: 1.0, default: 0.4, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static SNARE_PARAMS: [Spec; 35] = [
+pub static SNARE_PARAMS: [Spec; 36] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.55, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -66,8 +67,9 @@ pub static SNARE_PARAMS: [Spec; 35] = [
     Spec { id: "octave", min: 0.0, max: 8.0, default: 4.0, curve: Curve::Linear, power: 2.0, options: 9, coarse: true },
     Spec { id: "air", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "airsize", min: 0.0, max: 1.0, default: 0.4, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static HAT_PARAMS: [Spec; 37] = [
+pub static HAT_PARAMS: [Spec; 38] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "c_level", min: 0.0, max: 1.0, default: 0.2, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -105,8 +107,9 @@ pub static HAT_PARAMS: [Spec; 37] = [
     Spec { id: "octave", min: 0.0, max: 8.0, default: 4.0, curve: Curve::Linear, power: 2.0, options: 9, coarse: true },
     Spec { id: "air", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "hairsize", min: 0.0, max: 1.0, default: 0.48, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static PERC_PARAMS: [Spec; 33] = [
+pub static PERC_PARAMS: [Spec; 34] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "t_level", min: 0.0, max: 1.0, default: 0.95, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -140,8 +143,9 @@ pub static PERC_PARAMS: [Spec; 33] = [
     Spec { id: "octave", min: 0.0, max: 8.0, default: 4.0, curve: Curve::Linear, power: 2.0, options: 9, coarse: true },
     Spec { id: "air", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "hairsize", min: 0.0, max: 1.0, default: 0.48, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static BASS_PARAMS: [Spec; 31] = [
+pub static BASS_PARAMS: [Spec; 32] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "shape", min: 0.0, max: 4.0, default: 2.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -173,8 +177,9 @@ pub static BASS_PARAMS: [Spec; 31] = [
     Spec { id: "duck", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "duckrel", min: 0.02, max: 1.0, default: 0.2, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "midfreq", min: 150.0, max: 6000.0, default: 350.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static PAD_PARAMS: [Spec; 37] = [
+pub static PAD_PARAMS: [Spec; 38] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "shape", min: 0.0, max: 3.0, default: 2.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -212,8 +217,9 @@ pub static PAD_PARAMS: [Spec; 37] = [
     Spec { id: "cfeedback", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "midfreq", min: 150.0, max: 6000.0, default: 500.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "lowcut", min: 20.0, max: 1000.0, default: 20.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static LEAD_PARAMS: [Spec; 33] = [
+pub static LEAD_PARAMS: [Spec; 34] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "shape", min: 0.0, max: 4.0, default: 2.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -247,8 +253,9 @@ pub static LEAD_PARAMS: [Spec; 33] = [
     Spec { id: "bend", min: -24.0, max: 24.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "bendtime", min: 0.005, max: 2.0, default: 0.08, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
     Spec { id: "midfreq", min: 150.0, max: 6000.0, default: 1000.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
-pub static PLUCK_PARAMS: [Spec; 28] = [
+pub static PLUCK_PARAMS: [Spec; 29] = [
     Spec { id: "timbre", min: 0.0, max: 1.0, default: 0.33, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "intensity", min: 0.0, max: 1.0, default: 0.5, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "shape", min: 0.0, max: 3.0, default: 2.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
@@ -277,6 +284,7 @@ pub static PLUCK_PARAMS: [Spec; 28] = [
     Spec { id: "bits", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "level", min: 0.0, max: 1.5, default: 0.55, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "midfreq", min: 150.0, max: 6000.0, default: 800.0, curve: Curve::Exp, power: 2.0, options: 0, coarse: false },
+    Spec { id: "drvmode", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 2, coarse: true },
 ];
 
 /// A type's parameters in slot order (the engine's LOCK slots).

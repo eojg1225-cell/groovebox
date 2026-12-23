@@ -2727,6 +2727,38 @@ describe('FX ROUTING and the CRUSH taper (v85)', () => {
   });
 });
 
+describe('DRIVE MODE: DIST / TAPE', () => {
+  it('TAPE plays about as loud as DIST at the same DRIVE on every type, and duller', () => {
+    const kinds: SoundKind[] = ['kick', 'snare', 'hat', 'perc', 'bass', 'pad', 'lead', 'pluck'];
+    for (const [ch, kind] of kinds.entries()) {
+      const sound = { ...createDefaultProject().channels[ch].sounds[kind] };
+      for (const drive of [2, 10, 100]) {
+        const dist = loudness(ch, kind, { ...sound, drive, drvmode: 0 });
+        const tape = loudness(ch, kind, { ...sound, drive, drvmode: 1 });
+        expect(Math.abs(tape - dist), `${kind} DRIVE ${drive}`).toBeLessThan(2);
+      }
+    }
+    // The jungle kick blast: at DRIVE 40 TAPE has much less top than DIST (the sample-to-sample
+    // change, against the level).
+    const hit = (drvmode: number) => {
+      const d = new Drum(SR, KICK_PARAMS);
+      const base = presetSound('kick', 1);
+      for (const id in base) d.setParam(id, base[id]);
+      d.setParam('drive', 40);
+      d.setParam('drvmode', drvmode);
+      d.noteOn(33, 1, 33);
+      const l = new Float32Array(SR / 2);
+      d.render(l, new Float32Array(SR / 2), 0, l.length);
+      let e = 0, dE = 0;
+      for (let i = 1; i < l.length; i++) { e += l[i] * l[i]; dE += (l[i] - l[i - 1]) ** 2; }
+      return dE / e;
+    };
+    expect(hit(1)).toBeLessThan(hit(0) * 0.7);
+    // DIST is the default: a new project's sounds and an older save's play the plain tanh.
+    expect(KICK_PARAMS.find((q) => q.id === 'drvmode')!.defaultValue).toBe(0);
+  });
+});
+
 describe('v83 drum ties', () => {
   it('an older save\'s drum note lengths go back to one hit; synth ties stay', () => {
     const p = createDefaultProject();

@@ -7,7 +7,7 @@
  * HAT = CLICK + METAL, PERC = TONE + CLICK (+ METAL for bells), pitched from the sequencer.
  */
 import { choice, type ParamSpec } from '../engine/params';
-import { INTENSITY, OCTAVE, TIMBRE, midFreq, type Preset } from './macroParams';
+import { DRIVE_MODE, INTENSITY, OCTAVE, TIMBRE, midFreq, type Preset } from './macroParams';
 import { MACROS } from './macros';
 
 const T_WAVES = ['SINE', 'TRI', 'SAW', 'SQR'];
@@ -78,6 +78,7 @@ const ALL: Record<string, ParamSpec> = Object.fromEntries(([
   // Whole drum: these sit on top of TIMBRE / INTENSITY (the macros never move BALANCE).
   { id: 'balance', name: 'BALANCE', min: 0, max: 1, defaultValue: 0.5, unit: '', curve: 'linear' },
   { id: 'drive', name: 'DRIVE', min: 1, max: 200, defaultValue: 1, unit: 'X', curve: 'exp', decimals: 1 },
+  DRIVE_MODE,
   // CRUSH (v94: two knobs): SAMPLES (`crush`, the sample-rate hold) and BITS (`bits`).
   { id: 'crush', name: 'SAMPLES', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
   { id: 'bits', name: 'BITS', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
@@ -105,7 +106,7 @@ export const DRUM_ROOT = 33;
 
 /** Build a drum type's parameter list (in knob order) with per-type defaults. */
 function drumParams(ids: string[], defaults: Record<string, number>): ParamSpec[] {
-  return ids.map((id) => ({ ...ALL[id], defaultValue: defaults[id] ?? ALL[id].defaultValue }));
+  return [...ids, 'drvmode'].map((id) => ({ ...ALL[id], defaultValue: defaults[id] ?? ALL[id].defaultValue }));
 }
 
 /** Controls every drum has (after its layer parameters). */

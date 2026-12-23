@@ -13,6 +13,11 @@ export const INTENSITY: ParamSpec = { id: 'intensity', name: 'INT', min: 0, max:
 
 /** OCTAVE (FUNC + OCT, every type: part of the patch): -4 ... +4, the value is the index. */
 export const OCTAVE_ZERO = 4;
+/**
+ * DRIVE's character (every type; no knob of its own: a tap on the DRIVE knob switches it):
+ * DIST = the plain tanh, TAPE = a softer, lopsided tape saturation that darkens as it drives.
+ */
+export const DRIVE_MODE = choice('drvmode', 'DRIVE MODE', ['DIST', 'TAPE']);
 export const OCTAVE = choice('octave', 'OCTAVE', ['-4', '-3', '-2', '-1', '0', '+1', '+2', '+3', '+4'], OCTAVE_ZERO);
 
 /** A named set of parameter values (missing ids keep their defaults). */

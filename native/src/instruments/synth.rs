@@ -12,7 +12,7 @@
 //! supersaws. Then a resonant low-pass with its own envelope, drive, CRUSH. MONO uses one voice
 //! with glide. Ranges go far past "sensible" on purpose.
 
-use crate::drive_comp::{drive_comp_gain, drive_rise};
+use crate::drive_comp::{drive_comp_gain, drive_rise, Tape, TapeShape};
 use crate::dsp::{crush_levels, crush_step, decay_mul, dynamic_of, midi_to_hz, poly_blep, IdleGate, Noise, Svf};
 use crate::lfo::{NoteLfo, NoteRun};
 use crate::js;
@@ -286,6 +286,8 @@ struct Voice {
     filter: Svf,
     crush_phase: f64,
     held: f64,
+    /// DRIVE MODE TAPE's state.
+    tape: Tape,
     /// The note's own run of the track's LFO (RETRIG NOTE), and its cutoff factor this block.
     lfo: NoteRun,
     lfo_fmod: f64,
@@ -364,6 +366,8 @@ pub struct Synth {
     filter_mod: f64,
     /// CRUSH: SAMPLES (`crush`, the hold's rate) and BITS (`bits`, v94).
     drive: f64, crush: f64, bits: f64, level: f64, drive_comp: f64,
+    /// DRIVE MODE TAPE (`drvmode`) and its curve's settings.
+    tape: bool, tape_shape: TapeShape,
     crush_phase: f64, held: f64,
     filter_pos: i32,
     last_voice: Option<usize>,
@@ -433,6 +437,7 @@ impl Synth {
             fm_decay_ring_mul: 0.0, fdecay_ring_mul: 0.0,
             filter_mod: 0.0,
             drive: 1.0, crush: 0.0, bits: 0.0, level: 0.7, drive_comp: 1.0,
+            tape: false, tape_shape: TapeShape::new(1.0, sample_rate, false),
             crush_phase: 1.0, held: 0.0,
             filter_pos: 0,
             last_voice: None,
@@ -568,6 +573,7 @@ impl Synth {
         for v in &mut self.voices {
             v.crush_phase = 1.0;
             v.held = 0.0;
+            v.tape.reset();
             v.filter.reset();
         }
         self.post_filter_l.reset();
@@ -671,7 +677,12 @@ impl Synth {
             "fattack" => self.fattack_inc = if value <= 0.0006 { 0.0 } else { 1.0 / (value * sr) },
             "fmdecay" => { self.fm_decay_mul = decay_mul(value, sr); self.fm_decay_ring_mul = decay_mul(value * RING_STRETCH, sr); }
             "fmattack" => self.fm_attack_inc = if value <= 0.0006 { 0.0 } else { 1.0 / (value * sr) },
-            "drive" => { self.drive = value; self.drive_comp = drive_comp_gain(self.rise, value); }
+            "drive" => {
+                self.drive = value;
+                self.drive_comp = drive_comp_gain(self.rise, value);
+                self.tape_shape = TapeShape::new(value, self.sr, false);
+            }
+            "drvmode" => self.tape = value >= 0.5,
             "crush" => self.crush = value,
             "bits" => self.bits = value,
             "level" => self.level = value,
@@ -1241,6 +1252,7 @@ impl Synth {
     #[allow(clippy::too_many_arguments)]
     fn voice_out(&mut self, v: &mut Voice, out_l: &mut [f32], out_r: &mut [f32], from: usize, to: usize, fmod: f64, drive_norm: f64) {
         let (sr, vel_k, level, drive, drive_comp) = (self.sr, self.vel_k, self.level, self.drive, self.drive_comp);
+        let (tape, shape) = (self.tape, self.tape_shape);
         let fx_first = self.filter_pos > 0;
         let filtered = self.filter_pos < 2;
         let crush = fx_first && self.crushing();
@@ -1300,7 +1312,7 @@ impl Synth {
                 v.vel += (v.velocity - v.vel) * vel_k;
                 out = mix * 0.5 * v.vel * level;
                 if drive > 1.0 {
-                    out = tanh(out * drive) * drive_norm * drive_comp;
+                    out = if tape { v.tape.process(&shape, out) * drive_comp } else { tanh(out * drive) * drive_norm * drive_comp };
                 }
                 if crush {
                     v.crush_phase += c_step;
@@ -1331,7 +1343,7 @@ impl Synth {
                 v.vel += (v.velocity - v.vel) * vel_k;
                 out = v.filter.low * v.vel * level;
                 if drive > 1.0 {
-                    out = tanh(out * drive) * drive_norm * drive_comp;
+                    out = if tape { v.tape.process(&shape, out) * drive_comp } else { tanh(out * drive) * drive_norm * drive_comp };
                 }
             }
             if v.cut_left != 0 {

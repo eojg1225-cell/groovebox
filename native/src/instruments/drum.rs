@@ -28,7 +28,7 @@
 //! which always stays on the step's note.
 
 use super::air_room::AirRoom;
-use crate::drive_comp::{drive_comp_gain, drive_rise};
+use crate::drive_comp::{drive_comp_gain, drive_rise, Tape, TapeShape};
 use crate::dsp::{crush_levels, crush_step, decay_mul, poly_blep, IdleGate, Noise, Svf, dynamic_of};
 use crate::js;
 use crate::kind::SoundKind;
@@ -185,6 +185,8 @@ pub struct Drum {
     c_level: f64, c_tone: f64, c_reso: f64, c_noise: f64,
     /// CRUSH: SAMPLES (`crush`, the hold's rate) and BITS (`bits`, v94).
     drive: f64, crush: f64, bits: f64, drive_comp: f64,
+    /// DRIVE MODE TAPE (`drvmode`): the tape curve, its settings and its state on each path.
+    tape: bool, tape_shape: TapeShape, tape_hit: Tape, tape_post: Tape,
     m_level: f64, m_pitch: f64, m_spread: f64, m_noise: f64, m_mode: f64, m_fm: f64,
     fm_c: f64, fm_m: f64,
     m_bell: f64, m_pref: f64, focus: f64, bell_eff: f64, tone_at: f64,
@@ -253,6 +255,7 @@ impl Drum {
             t_level: 0.0, t_pitch: 50.0, t_sweep: 24.0, t_wave: 0,
             c_level: 0.0, c_tone: 4000.0, c_reso: 0.3, c_noise: 0.6,
             drive: 1.0, crush: 0.0, bits: 0.0, drive_comp: 1.0,
+            tape: false, tape_shape: TapeShape::new(1.0, sr, false), tape_hit: Tape::default(), tape_post: Tape::default(),
             m_level: 0.0, m_pitch: 400.0, m_spread: 1.0, m_noise: 0.3, m_mode: 0.0, m_fm: 0.5,
             fm_c: 0.0, fm_m: 0.0,
             m_bell: 0.0, m_pref: 0.0, focus: 0.0, bell_eff: 0.0, tone_at: 1.0,
@@ -461,7 +464,12 @@ impl Drum {
                 self.g_c = gain("c");
                 self.g_m = gain("m");
             }
-            "drive" => { self.drive = v; self.drive_comp = self.voice.rise.map_or(1.0, |r| drive_comp_gain(r, v)); }
+            "drive" => {
+                self.drive = v;
+                self.drive_comp = self.voice.rise.map_or(1.0, |r| drive_comp_gain(r, v));
+                self.tape_shape = TapeShape::new(v, self.sr, self.voice.hat);
+            }
+            "drvmode" => self.tape = v >= 0.5,
             "crush" => self.crush = v,
             "bits" => self.bits = v,
             "ogain" => self.o_gain = v,
@@ -551,7 +559,7 @@ impl Drum {
         for i in 0..m {
             let mut x = self.dry[i] as f64 * inv;
             if drive {
-                x = tanh(x * self.drive) * k;
+                x = if self.tape { self.tape_post.process(&self.tape_shape, x) * 0.8 * self.drive_comp } else { tanh(x * self.drive) * k };
             }
             if crush {
                 self.post_phase += step;
@@ -896,7 +904,11 @@ impl Drum {
                 out = self.filter.low;
             }
             if fx && self.drive > 1.0 {
-                out = tanh(out * self.drive) * drive_norm * 0.8 * self.drive_comp;
+                out = if self.tape {
+                    self.tape_hit.process(&self.tape_shape, out) * 0.8 * self.drive_comp
+                } else {
+                    tanh(out * self.drive) * drive_norm * 0.8 * self.drive_comp
+                };
             }
             if fx && crushing {
                 self.crush_phase += step;

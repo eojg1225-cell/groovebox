@@ -5,7 +5,7 @@
  * onboard effects), which gets these values by the protocol.
  */
 import { choice, FDECAY_POWER, type ParamSpec } from '../engine/params';
-import { INTENSITY, OCTAVE, OCTAVE_ZERO, TIMBRE, midFreq, type Preset } from './macroParams';
+import { DRIVE_MODE, INTENSITY, OCTAVE, OCTAVE_ZERO, TIMBRE, midFreq, type Preset } from './macroParams';
 import { MACROS } from './macros';
 
 const VOICE_MODES = ['POLY', 'MONO'] as const;
@@ -68,6 +68,7 @@ const SYNTH_PARAMS: readonly ParamSpec[] = [
   { id: 'bend', name: 'BEND', min: -24, max: 24, defaultValue: 0, unit: 'ST', curve: 'linear', decimals: 1 },
   { id: 'bendtime', name: 'BEND TIME', min: 0.005, max: 2, defaultValue: 0.08, unit: 'S', curve: 'exp', decimals: 3 },
   { id: 'drive', name: 'DRIVE', min: 1, max: 100, defaultValue: 1, unit: 'X', curve: 'exp', decimals: 1 },
+  DRIVE_MODE,
   // CRUSH (v94: two knobs): SAMPLES (`crush`, the sample-rate hold) and BITS (`bits`).
   { id: 'crush', name: 'SAMPLES', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
   { id: 'bits', name: 'BITS', min: 0, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
@@ -105,7 +106,7 @@ const SYNTH_PARAMS: readonly ParamSpec[] = [
 const BY_ID: Record<string, ParamSpec> = Object.fromEntries(SYNTH_PARAMS.map((p) => [p.id, p]));
 
 function synthParams(ids: string[], defaults: Record<string, number>, names: Record<string, string> = {}, max: Record<string, number> = {}): ParamSpec[] {
-  return ids.map((id) => ({ ...BY_ID[id], defaultValue: defaults[id] ?? BY_ID[id].defaultValue, name: names[id] ?? BY_ID[id].name, max: max[id] ?? BY_ID[id].max }));
+  return [...ids, 'drvmode'].map((id) => ({ ...BY_ID[id], defaultValue: defaults[id] ?? BY_ID[id].defaultValue, name: names[id] ?? BY_ID[id].name, max: max[id] ?? BY_ID[id].max }));
 }
 /** Plain envelope names (BASS / PLUCK: one envelope; PAD / LEAD: these move both oscillators). */
 const SHARED_NAMES = { attack: 'ATTACK', decay: 'DECAY', sustain: 'SUSTAIN', release: 'RELEASE' };

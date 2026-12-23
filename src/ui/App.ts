@@ -1227,8 +1227,17 @@ export class App {
     const kind = c.instrument;
     const spec = paramSpec(kind, id);
     if (!spec) return null;
+    // DRIVE: a tap switches DIST / TAPE (`drvmode`, part of the patch), the amount kept.
+    const tape = id === 'drive' && (c.sounds[kind]?.drvmode ?? 0) >= 0.5;
+    const tap = id === 'drive' ? () => {
+      this.setSoundParam(ch, kind, 'drvmode', tape ? 0 : 1);
+      this.flash(`${this.kindName(c)} DRIVE: ${tape ? 'DIST' : 'TAPE'}`);
+      this.save();
+      this.refreshPanel();
+    } : undefined;
     return {
-      label: label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:${id}`, patch: true,
+      tap,
+      label: tape && !label ? 'TAPE DRV' : label ?? spec.name, spec, channel: ch, highlight, key: `${ch}:${id}`, patch: true,
       // Coarse settings (TIMBRE, waves, presets) aren't automated; the rest are.
       auto: spec.coarse && id !== 'timbre' ? undefined : { key: `s:${ch}:${id}` },
       get: () => c.sounds[kind]?.[id] ?? spec.defaultValue,
@@ -1284,6 +1293,7 @@ export class App {
     const c = this.project.channels[ch];
     const id = t.spec.id;
     if (id === 'preset') return { ...t, set: () => this.flash(SONG_KEEPS) };
+    if (t.tap) t = { ...t, tap: () => this.flash(SONG_KEEPS) }; // DRIVE's DIST / TAPE is the pattern's
     return {
       ...t,
       get: () => this.audition.get(ch)?.sound[id] ?? t.get(),
