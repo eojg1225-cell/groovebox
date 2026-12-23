@@ -47,7 +47,7 @@ pub struct Svf {
     a1: f64,
     a2: f64,
     a3: f64,
-    k: f64,
+    pub k: f64,
 }
 
 impl Default for Svf {

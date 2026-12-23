@@ -87,7 +87,7 @@ struct Voice {
     ring_extra: f64,
     relative: bool,
     rise: Option<&'static [f64; 12]>,
-    air: Option<(f64, f64, f64, bool)>,
+    air: Option<(f64, f64, f64, f64, bool)>,
     hat: bool,
     snare: bool,
 }
@@ -95,13 +95,14 @@ struct Voice {
 fn voice(kind: SoundKind) -> Voice {
     let base = Voice { balance: ("t", "c"), ring_extra: 0.6, relative: false, rise: Some(drive_rise(kind)), air: None, hat: false, snare: false };
     match kind {
-        // KICK: AIR LVL reaches 12 dB higher than before v102 (gain x4), so the room can match the hit.
-        SoundKind::Kick => Voice { air: Some((300.0, 1400.0, 13.8, false)), ..base },
-        SoundKind::Snare => Voice { balance: ("t", "m"), snare: true, air: Some((600.0, 5000.0, 2.0, false)), ..base },
-        SoundKind::Hat => Voice { balance: ("c", "m"), hat: true, air: Some((3000.0, 14000.0, 1.0, true)), ..base },
+        // KICK: AIR LVL reaches 12 dB higher than before v102, so the room can match the hit; since 2026-12 a wide
+        // smile (100 Hz-5 kHz, -5 dB at 500 Hz: boom and splash, not box), levelled to the old band.
+        SoundKind::Kick => Voice { air: Some((100.0, 5000.0, 2.29, -5.0, false)), ..base },
+        SoundKind::Snare => Voice { balance: ("t", "m"), snare: true, air: Some((600.0, 5000.0, 2.0, 0.0, false)), ..base },
+        SoundKind::Hat => Voice { balance: ("c", "m"), hat: true, air: Some((3000.0, 14000.0, 1.0, 0.0, true)), ..base },
         // PERC (v96): the HAT's natural room (no envelope, AIR SIZE = its RT60), voiced for toms,
         // congas, metal and wood: 200 Hz x2 / 8 kHz, so the body rings in it as well as the top.
-        SoundKind::Perc => Voice { balance: ("t", "cm"), relative: true, air: Some((200.0, 8000.0, 1.5, true)), ..base },
+        SoundKind::Perc => Voice { balance: ("t", "cm"), relative: true, air: Some((200.0, 8000.0, 1.5, 0.0, true)), ..base },
         _ => panic!("not a drum"),
     }
 }
@@ -241,7 +242,7 @@ impl Drum {
     pub fn new(sample_rate: f64, kind: SoundKind) -> Self {
         let voice = voice(kind);
         let sr = sample_rate;
-        let room = voice.air.map(|(hp, lp, _, natural)| AirRoom::new(sr, hp, lp, natural));
+        let room = voice.air.map(|(hp, lp, _, scoop, natural)| AirRoom::new(sr, hp, lp, scoop, natural));
         let mut d = Drum {
             notes: None,
             sr,

@@ -4734,7 +4734,7 @@ describe('AIR (KICK, SNARE)', () => {
     const at = (airsize: number, a: number, b: number) => rms(hit('kick', { air: 1, airsize }).wet, Math.floor(SR * a), Math.floor(SR * b));
     // Low TAIL: most of it in the first 100 ms. High TAIL: as strong late (0.3-0.4 s) as early on.
     expect(at(0, 0.3, 0.4)).toBeLessThan(at(0, 0.02, 0.1) * 0.05);
-    expect(at(1, 0.3, 0.4)).toBeGreaterThan(at(1, 0.02, 0.1) * 0.3);
+    expect(at(1, 0.3, 0.4)).toBeGreaterThan(at(1, 0.02, 0.1) * 0.25); // the KICK's boom (2026-12) weighs on the start
     // The middle: in between.
     expect(at(0.5, 0.3, 0.4)).toBeGreaterThan(at(0, 0.3, 0.4));
     expect(at(0.5, 0.3, 0.4)).toBeLessThan(at(1, 0.3, 0.4));
@@ -4742,10 +4742,12 @@ describe('AIR (KICK, SNARE)', () => {
     for (const t of [0, 0.5, 1]) expect(at(t, 0.52, 1.5), `${t}`).toBe(0);
   });
 
-  it("the KICK's AIR keeps out of the low end (its fixed EQ)", () => {
-    // A pure sub body (no click): next to nothing comes back.
+  it("the KICK's AIR keeps out of the low end (its fixed EQ: a smile from 100 Hz since 2026-12)", () => {
+    // A pure sub body (no click): next to nothing comes back, far less than from the whole hit.
     const sub = hit('kick', { air: 0.5, c_level: 0, t_sweep: 0, drive: 1 }); // the old full level (v102)
-    expect(stats(sub.wet).peak).toBeLessThan(stats(sub.dry).peak * 0.03);
+    const whole = hit('kick', { air: 0.5 });
+    expect(stats(sub.wet).peak).toBeLessThan(stats(sub.dry).peak * 0.04); // under -28 dB
+    expect(stats(whole.wet).peak / stats(whole.dry).peak).toBeGreaterThan(5 * stats(sub.wet).peak / stats(sub.dry).peak);
   });
 
   it('v75: a v73 / v74 AIR LEN (s; its locks, SONG lanes) becomes the AIR SIZE with that RT60; older saves keep theirs', () => {

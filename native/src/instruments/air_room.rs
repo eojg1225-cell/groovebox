@@ -22,11 +22,18 @@ const DAMP: f64 = 0.35;
 const EQ_RESO: f64 = 0.3;
 const ROOM_GAIN: f64 = 1.175;
 const TAIL_GAIN: f64 = 0.32;
+/// The KICK's scoop (2026-12): a broad cut (about an octave, Q 1) centred here, taking out the boxy
+/// middle so the room's boom and splash read as size.
+const SCOOP_HZ: f64 = 500.0;
+const SCOOP_RESO: f64 = 0.5;
 
 pub struct AirRoom {
     hp1: Svf,
     hp2: Svf,
     lp: Svf,
+    /// A peaking cut after the pre-EQ (`scoop` = 1 - its gain; 0 = none, skipped).
+    mid: Svf,
+    scoop: f64,
     line: Vec<f32>,
     write: usize,
     early: [usize; 6],
@@ -45,7 +52,8 @@ pub struct AirRoom {
 }
 
 impl AirRoom {
-    pub fn new(sample_rate: f64, high_pass: f64, low_pass: f64, natural: bool) -> Self {
+    /// `scoop_db`: the mid cut (0 = none).
+    pub fn new(sample_rate: f64, high_pass: f64, low_pass: f64, scoop_db: f64, natural: bool) -> Self {
         let n = |ms: f64| (js::round(ms / 1000.0 * sample_rate)).max(1.0) as usize;
         let mut hp1 = Svf::default();
         let mut hp2 = Svf::default();
@@ -53,6 +61,8 @@ impl AirRoom {
         hp1.setup(high_pass, EQ_RESO, sample_rate);
         hp2.setup(high_pass, EQ_RESO, sample_rate);
         lp.setup(low_pass, EQ_RESO, sample_rate);
+        let mut mid = Svf::default();
+        mid.setup(SCOOP_HZ, SCOOP_RESO, sample_rate);
         let early = EARLY_MS.map(|ms| n(PRE_MS + ms));
         let pre = early[0] - js::round(EARLY_MS[0] / 1000.0 * sample_rate) as usize;
         let combs = COMB_MS.map(|ms| vec![0f32; n(ms)]);
@@ -64,6 +74,8 @@ impl AirRoom {
             hp1,
             hp2,
             lp,
+            mid,
+            scoop: 1.0 - 10f64.powf(scoop_db / 20.0),
             line: vec![0f32; n(PRE_MS + EARLY_MS[5]) + 1],
             write: 0,
             early,
@@ -111,6 +123,7 @@ impl AirRoom {
         self.hp1.reset();
         self.hp2.reset();
         self.lp.reset();
+        self.mid.reset();
         self.line.fill(0.0);
         for c in &mut self.combs {
             c.fill(0.0);
@@ -129,7 +142,13 @@ impl AirRoom {
             self.hp1.process(*s as f64);
             self.hp2.process(self.hp1.high);
             self.lp.process(self.hp2.high);
-            self.line[self.write] = self.lp.low as f32;
+            let mut x = self.lp.low;
+            if self.scoop != 0.0 {
+                // Peaking cut: the band output normalised to unity at its centre (k x band).
+                self.mid.process(x);
+                x -= self.scoop * self.mid.k * self.mid.band;
+            }
+            self.line[self.write] = x as f32;
             let mut er = 0.0;
             for k in 0..6 {
                 let rp = (self.write + len - self.early[k]) % len;

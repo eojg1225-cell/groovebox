@@ -236,3 +236,4 @@ M2 (mixer + FX) mostly done. Done: sequencer (gates, ties incl. across the loop 
 - ALT hints (2026-12-21): the COPY and function screens (CLEAR, SCALE, ARP RHYTHM, flag placing, a bus's channels) say in a small line at the foot what ALT does there.
 - STEP EDIT move (2026-12-21): ◀ ▶ move the primed note a step earlier / later (length, flags, locks with it; overwriting where it lands); ALT + ◀ ▶ = its tie (was ◀ ▶).
 - KICK AIR louder (2026-12-21, v102): AIR LVL reaches 12 dB higher (room gain x4), so the room can come up near the hit for DRIVE / COMP to blow out; saved KICK AIR values halved on load, so they play as saved.
+- KICK AIR smile (2026-12-23): the KICK's room is voiced 100 Hz-5 kHz with a -5 dB scoop at 500 Hz (was 300 Hz-1.4 kHz: the boxy band), levelled to the old room's gated loudness; no save change (a saved KICK AIR keeps its level, its tone is new).
