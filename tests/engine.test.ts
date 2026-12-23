@@ -5566,3 +5566,23 @@ describe('v92: the PAD\'s MOD went', () => {
     expect(fromStored({ ...stored, channels: stored.channels.map((c: object, i: number) => (i === 5 ? { ...c, sounds: { pad: { ...stored.channels[5].sounds.pad, modmix: 0 } } } : c)) })!.channels[5].lvl4).toBe(0);
   });
 });
+
+describe('VOLUME: an audio taper (2026-12)', () => {
+  it('gain = 2 x knob^3: -12 dB half way, 0 dB at 79 %, +6 dB at full, shown in dB; stored as the gain', () => {
+    const vol = MIX_PARAMS.find((p) => p.id === 'volume')!;
+    expect(toValue(vol, 0.5)).toBeCloseTo(0.25, 9);
+    expect(toValue(vol, 1)).toBe(2);
+    expect(toValue(vol, 0)).toBe(0);
+    expect(toNorm(vol, 1)).toBeCloseTo(Math.cbrt(0.5), 9);
+    expect(formatValue(vol, 1)).toBe('0.0 dB');
+    expect(formatValue(vol, 0.5)).toBe('-6.0 dB');
+    expect(formatValue(vol, 0)).toBe('OFF');
+    // Older saves keep their gain (as stored), and a gain above 1 loads.
+    const stored = JSON.parse(JSON.stringify(toStored(createDefaultProject())));
+    stored.channels[0].volume = 0.37;
+    stored.channels[1].volume = 1.6;
+    const back = fromStored(stored)!;
+    expect(back.channels[0].volume).toBe(0.37);
+    expect(back.channels[1].volume).toBe(1.6);
+  });
+});

@@ -2256,7 +2256,7 @@ describe('locks move the knobs while playing', () => {
     app.setStatus(status([2, 0, 0, 0, 0, 0, 0, 0]));
     expect(shown(app, 0)).toBeCloseTo(own, 5); // before the first lock: as set
     app.setStatus(status([6, 0, 0, 0, 0, 0, 0, 0]));
-    expect(shown(app, 0)).toBeCloseTo(0.4, 5); // half way from 0.2 to 0.6
+    expect(shown(app, 0)).toBeCloseTo(2 * ((Math.cbrt(0.1) + Math.cbrt(0.3)) / 2) ** 3, 5); // half way from 0.2 to 0.6 on the knob (VOLUME's audio taper)
     app.setStatus(status([12, 0, 0, 0, 0, 0, 0, 0]));
     expect(shown(app, 0)).toBeCloseTo(0.6, 5); // held after the last
     expect(app.project.channels[0].volume).toBe(own); // only shown, never stored

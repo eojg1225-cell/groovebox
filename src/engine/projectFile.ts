@@ -1261,7 +1261,7 @@ function readChannel(src: Obj, ch: ChannelState, version: number): void {
       preset: Math.round(num(a.preset, d.preset, 0, ARP_PRESETS.length - 1)),
     };
   }
-  ch.volume = num(src.volume, ch.volume, 0, 1);
+  ch.volume = num(src.volume, ch.volume, 0, 2); // the gain, up to +6 dB (the audio taper)
   ch.pan = num(src.pan, ch.pan, -1, 1);
   ch.dynamics = num(src.dynamics, 100, 0, 200);
   ch.gateLength = num(src.gateLength, 1, GATE_MIN, GATE_MAX);

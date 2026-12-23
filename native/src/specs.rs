@@ -308,7 +308,7 @@ pub fn type_gain(kind: SoundKind) -> f64 {
 }
 
 pub static MIX_PARAMS: [Spec; 10] = [
-    Spec { id: "volume", min: 0.0, max: 1.0, default: 0.8, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
+    Spec { id: "volume", min: 0.0, max: 2.0, default: 0.8, curve: Curve::Power, power: 3.0, options: 0, coarse: false },
     Spec { id: "pan", min: -1.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "dyn", min: 0.0, max: 200.0, default: 100.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },
     Spec { id: "cut", min: 0.0, max: 1.0, default: 0.0, curve: Curve::Linear, power: 2.0, options: 0, coarse: false },

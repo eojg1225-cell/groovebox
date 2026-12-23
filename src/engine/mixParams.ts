@@ -8,7 +8,9 @@ export const RING_MAX = 4;
 
 /** Per-channel mixer parameters. */
 export const MIX_PARAMS: readonly ParamSpec[] = [
-  { id: 'volume', name: 'VOLUME', min: 0, max: 1, defaultValue: 0.8, unit: '', curve: 'linear' },
+  // An audio taper (2026-12): gain = 2 x knob^3, even in dB over the top of the knob (-12 dB at half
+  // way, 0 dB at 79 %, +6 dB at full). Stored as the gain, as before.
+  { id: 'volume', name: 'VOLUME', min: 0, max: 2, defaultValue: 0.8, unit: '', curve: 'power', power: 3, display: 'db' },
   { id: 'pan', name: 'PAN', min: -1, max: 1, defaultValue: 0, unit: '', curve: 'linear' },
   // ACCENT / GHOST depth: how far accents and ghosts sit from a normal hit (100 % = as
   // designed, 0 % = every hit the same, 200 % = twice the difference in dB).

@@ -39,8 +39,8 @@ export interface ParamSpec {
    * a tap flips it (v99: the LFO's POLARITY / CENTRE LOCK).
    */
   readonly switch?: boolean;
-  /** Special readouts: 'dj' = FX 1's FILTER (LP <- OFF -> HP, shown with its cutoff). */
-  readonly display?: 'dj';
+  /** Special readouts: 'dj' = FX 1's FILTER (LP <- OFF -> HP, shown with its cutoff); 'db' = a gain shown in dB. */
+  readonly display?: 'dj' | 'db';
 }
 
 /** Shorthand for a discrete, coarse parameter. */
@@ -98,6 +98,7 @@ export function formatValue(spec: ParamSpec, value: number): string {
     const c = djCutoff(value);
     return c === 0 ? 'OFF' : c < 0 ? `LP ${hz(-c)}` : `HP ${hz(c)}`;
   }
+  if (spec.display === 'db') return value < 0.001 ? 'OFF' : `${(20 * Math.log10(value)).toFixed(1)} dB`;
   const abs = Math.abs(value);
   const digits = spec.decimals ?? (abs >= 100 ? 0 : abs >= 10 ? 1 : 2);
   return value.toFixed(digits) + spec.unit;
