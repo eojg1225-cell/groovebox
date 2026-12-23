@@ -47,7 +47,7 @@ import type { ControlEvent } from '../controls/ControlSurface';
 import { choice, formatValue, toNorm, toValue, type ParamSpec } from '../engine/params';
 import { GLOBAL_PARAMS, LEVEL_IDS, MIX_FIELD, MIX_PARAMS, type MixId } from '../engine/mixParams';
 import { defaultLfo, LFO_ALT_LAYOUT, LFO_LAYOUT, LFO_PARAMS, LFO_PRESET_SPEC, LFO_PRESETS, LFO_RATES, type LfoId } from '../engine/lfo';
-import { BUS_LAYOUT, BUSES, FX_BANK, FX_FAMILIES, FX_LIVE, NUM_BUSES, SLOT_ORDER, busKnob, busParam, canFree, controlStored, controlValue, fxLiveName, rateMs, rateStored, slotFree, slotName, slotType, typeNorm, typeSpec } from '../fx/buses';
+import { BUS_LAYOUT, BUSES, FX_BANK, FX_FAMILIES, FX_LIVE, NUM_BUSES, SLOT_ORDER, altId, altSpec, busKnob, busParam, controlStored, controlValue, fxLiveName, slotAlt, slotName, slotType, timeMs, timeStored, typeNorm, typeSpec } from '../fx/buses';
 import { CHORD_KNOB, CHORD_NAMES, NOTES_NAMES } from '../engine/chords';
 import {
   DYNAMIC_VELOCITY, emptyStep, MAX_STEPS, meterPlays, NUM_CHANNELS, NUM_PATTERNS, PATTERN_NAMES, PATTERN_SPEEDS, STEP_NOTES, setStepNotes, stepNotes, stepPlays,
@@ -1419,16 +1419,20 @@ export class App {
       return control ? controlValue(spec, v) : v;
     };
     const put = (pid: string, v: number) => { this.project.buses[k][pid] = v; this.send({ type: 'setBus', bus: k, id: pid, value: v }); };
-    // A delay's RATE: a tap switches it between SYNC (note values) and FREE (ms), keeping the time
-    // (to SYNC: the nearest note value).
-    const rate = /^s(\d)_a$/.exec(id);
-    const tap = rate && canFree(slotType(k, Number(rate[1]), this.project.buses[k]), 'a') ? () => {
-      const n = Number(rate[1]);
+    // A time control (a delay's RATE, MOD RATE, STUTTER SLICE / HOLD, TAPE STOP TIME): a tap
+    // switches it between SYNC (note values, where every one starts) and FREE (ms / Hz), keeping
+    // the time (to SYNC: the nearest note value).
+    const ctl = /^s(\d)_([ab])$/.exec(id);
+    const which = ctl?.[2] as 'a' | 'b' | undefined;
+    const tap = ctl && which && altSpec(slotType(k, Number(ctl[1]), this.project.buses[k]), which) ? () => {
+      const n = Number(ctl[1]);
       const b = this.project.buses[k];
-      const free = slotFree(n, b);
-      const ms = rateMs(b[id] ?? stored.defaultValue, free, this.project.bpm);
-      put(`s${n}_free`, free ? 0 : 1);
-      put(id, rateStored(ms, !free, this.project.bpm));
+      const free = slotAlt(n, which, b);
+      const t = slotType(k, n, b);
+      const [from, to] = free ? [altSpec(t, which)!, typeSpec(t, which)] : [typeSpec(t, which), altSpec(t, which)!];
+      const ms = timeMs(from, b[id] ?? stored.defaultValue, this.project.bpm);
+      put(altId(n, which), free ? 0 : 1);
+      put(id, timeStored(to, ms, this.project.bpm));
       const now = busKnob(k, id, b)!.spec;
       this.flash(`${BUSES[k].name} ${now.name} ${free ? 'SYNC' : 'FREE'} ${formatValue(now, controlValue(now, b[id]))}`);
       this.save();
@@ -1450,7 +1454,7 @@ export class App {
         if (type && ids(after) !== ids(before)) {
           put(`s${type[1]}_a`, typeNorm(after, 'a'));
           put(`s${type[1]}_b`, typeNorm(after, 'b'));
-          if (slotFree(Number(type[1]), this.project.buses[k])) put(`s${type[1]}_free`, 0);
+          for (const w of ['a', 'b'] as const) if (slotAlt(Number(type[1]), w, this.project.buses[k])) put(altId(Number(type[1]), w), 0); // back to SYNC
         }
         // Into GLITCH (an insert) from another family: MIX full, so it is heard at once.
         if (type && FX_BANK[after].family !== FX_BANK[before].family && FX_FAMILIES[FX_BANK[after].family].name === 'GLITCH') put(`s${type[1]}_vol`, 1);

@@ -24,7 +24,7 @@ import { HALF_STEPS, MACROS, RATIO_STEPS, anchorPosition, macroIds, macroSound }
 import { applyTrim, deriveTrims, hiddenSound, trimFor } from '../src/instruments/trims';
 import { paramSpec } from '../src/instruments/registry';
 import { linkedParams, pageParams, soundGroups, stepsOnStrip } from '../src/instruments/registry';
-import { BUSES, BUS_LAYOUT, FREE_RATE, FX_BANK, FX_DELAY_TIMES, FX_FAMILIES, busKnob, busParam, controlNorm, defaultBus, fxType, typeNorm, typeSpec } from '../src/fx/buses';
+import { BUSES, BUS_LAYOUT, FREE_RATE, FX_BANK, altSpec, FX_DELAY_TIMES, FX_FAMILIES, busKnob, busParam, controlNorm, defaultBus, fxType, typeNorm, typeSpec } from '../src/fx/buses';
 
 const SR = 48000;
 /** A note's frequency (A4 = 440 Hz). */
@@ -4130,6 +4130,47 @@ describe('FX buses (v41)', () => {
     expect(peakAt - firstAt).toBeGreaterThan(SR * 0.02);
   });
 
+  it('every time control starts on SYNC; on FREE at the same time it plays the same (MOD RATE, STUTTER SLICE / HOLD, TAPE STOP TIME)', () => {
+    const x = Float32Array.from({ length: SR * 3 }, (_, i) => Math.sin(i * 0.05) * 0.5);
+    const same = (a: Float32Array, b: Float32Array) => { let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i])); return d; };
+    // CHORUS at 1 BAR (120 BPM: 2 s a sweep) = CHORUS FREE at 0.5 Hz.
+    const chorusSync = runBus(1, only(1, { ...slot(4, 'CHORUS', 1), s4_a: typeNorm(fxType('CHORUS'), 'a', 3) }), x);
+    const chorusFree = runBus(1, only(1, { ...slot(4, 'CHORUS', 1), s4_free: 1, s4_a: toNorm(altSpec(fxType('CHORUS'), 'a')!, 0.5) }), x);
+    expect(same(chorusSync, chorusFree)).toBeLessThan(1e-4);
+    expect(same(chorusSync, x)).toBeGreaterThan(0.01); // it does something
+    // STUTTER 1/16 / 1/4 = 125 / 500 ms at 120 BPM.
+    const st = fxType('STUTTER');
+    const stutSync = runBus(0, only(0, { ...slot(2, 'STUTTER', 1), s2_a: typeNorm(st, 'a', 2), s2_b: typeNorm(st, 'b', 1) }), x);
+    const stutFree = runBus(0, only(0, { ...slot(2, 'STUTTER', 1), s2_free: 1, s2_freeb: 1, s2_a: toNorm(altSpec(st, 'a')!, 125), s2_b: toNorm(altSpec(st, 'b')!, 500) }), x);
+    expect(same(stutSync, stutFree)).toBeLessThan(1e-4);
+    // TAPE STOP TIME 1/4 = 500 ms; EVERY has no FREE.
+    const ts = fxType('TAPE STOP');
+    const tapeSync = runBus(0, only(0, { ...slot(2, 'TAPE STOP', 1), s2_a: typeNorm(ts, 'a', 2) }), x);
+    const tapeFree = runBus(0, only(0, { ...slot(2, 'TAPE STOP', 1), s2_free: 1, s2_a: toNorm(altSpec(ts, 'a')!, 500) }), x);
+    expect(same(tapeSync, tapeFree)).toBeLessThan(1e-4);
+    expect(altSpec(ts, 'b')).toBeNull();
+    // SYNC to start: every time control's own scale is note values; RING's FREQ, DIST, VERB have none.
+    for (const name of ['CHORUS', 'FLANGER', 'PHASER', 'TAPE', 'PING-PONG', 'STUTTER', 'TAPE STOP']) expect(typeSpec(fxType(name), 'a').options, name).toBeDefined();
+    for (const name of ['RING', 'TUBE', 'PLATE']) expect(altSpec(fxType(name), 'a'), name).toBeNull();
+  });
+
+  it('v104: a saved MOD slot goes FREE, its RATE (Hz) as saved; one it never stored the old 0.5 Hz', () => {
+    const stored = JSON.parse(JSON.stringify(toStored(createDefaultProject())));
+    stored.version = 103;
+    const hz = altSpec(fxType('CHORUS'), 'a')!;
+    stored.buses[1].s4_a = toNorm(hz, 2);
+    delete stored.buses[0].s2_a;
+    const p = fromStored(stored)!;
+    expect(p.buses[1].s4_free).toBe(1);
+    expect(toValue(hz, p.buses[1].s4_a)).toBeCloseTo(2, 6);
+    expect(p.buses[0].s2_free).toBe(1); // FX 1's FLANGER
+    expect(toValue(hz, p.buses[0].s2_a)).toBeCloseTo(0.5, 6);
+    expect(p.buses[1].s2_free).toBe(0); // a delay: as it was
+    // A new project: everything on SYNC.
+    const d = createDefaultProject();
+    for (const b of d.buses) for (const id in b) if (/_free/.test(id)) expect(b[id], id).toBe(0);
+  });
+
   it('DELAY RATE on FREE: the echo comes back at its time in ms, whatever the tempo; the knob shows ms', () => {
     const click = Float32Array.from({ length: SR }, (_, i) => (i < 24 ? 0.8 : 0));
     const echoAt = (ms: number, bpm: number) => {
@@ -4506,7 +4547,8 @@ describe('FX buses (v41)', () => {
     const [fx1, fx2] = back.buses;
     expect([fx1.cmp_ratio, fx1.flt]).toEqual([4, 0.3]);
     expect([fx1.s2_vol, FX_BANK[fx1.s2_type].name, fx1.s2_b]).toEqual([0.3, 'PHASER', 0.8]);
-    expect(fx1.s2_a).toBeCloseTo(controlNorm(1, 'a', 2), 9);
+    expect(fx1.s2_a).toBeCloseTo(toNorm(altSpec(fxType('PHASER'), 'a')!, 2), 9); // 2 Hz on MOD's FREE scale (v104)
+    expect(fx1.s2_free).toBe(1);
     expect([fx1.s3_vol, FX_BANK[fx1.s3_type].name]).toEqual([0.2, 'REVERSE']);
     expect(fx1.s3_a).toBeCloseTo(6 / 11, 9);
     expect(fx1.s3_b).toBeCloseTo(0.5, 9);

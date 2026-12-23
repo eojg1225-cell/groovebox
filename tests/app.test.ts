@@ -381,6 +381,39 @@ describe('the knobs above the knob panel: MASTER / TEMPO and the track\'s four F
     expect(bus.s2_free).toBe(0);
   });
 
+  it('a tap on any time control switches SYNC / FREE (MOD RATE in Hz, STUTTER SLICE / HOLD in ms); TAPE STOP EVERY has none', () => {
+    const { app, emit, tap } = makeApp();
+    tap('mode:play');
+    tap('fx2');
+    app.project.bpm = 120;
+    const targets = () => (app as unknown as { targets: { label: string; spec: { unit: string; options?: unknown }; get(): number; set(v: number): void; tap?: () => void }[] }).targets;
+    const bus = app.project.buses[1];
+    // Slot 4 (modules 7-8): CHORUS, RATE on SYNC 1 BAR (2 s at 120 BPM) to start.
+    expect(targets()[7].label).toBe('RATE');
+    expect(targets()[7].spec.options).toBeDefined();
+    emit({ type: 'tap', id: 'k8' });
+    expect(bus.s4_free).toBe(1);
+    expect(targets()[7].spec.unit).toBe('HZ');
+    expect(targets()[7].get()).toBeCloseTo(0.5, 2);
+    emit({ type: 'tap', id: 'k8' });
+    expect(bus.s4_free).toBe(0);
+    expect(targets()[7].get()).toBe(3); // 1 BAR
+    // STUTTER: both controls switch, each on its own.
+    const refresh = () => (app as unknown as { refreshPanel(): void }).refreshPanel();
+    targets()[14].set(fxType('STUTTER'));
+    refresh();
+    emit({ type: 'tap', id: 'k16' });
+    expect([bus.s4_free, bus.s4_freeb]).toEqual([0, 1]);
+    expect(targets()[15].spec.unit).toBe('MS');
+    expect(targets()[15].get()).toBeCloseTo(500, 0); // 1/4 at 120 BPM
+    // TAPE STOP: TIME switches, EVERY stays in bars; a new TYPE puts the slot back on SYNC.
+    targets()[14].set(fxType('TAPE STOP'));
+    refresh();
+    expect([bus.s4_free, bus.s4_freeb]).toEqual([0, 0]);
+    expect(targets()[7].tap).toBeDefined();
+    expect(targets()[15].tap).toBeUndefined();
+  });
+
   it('a free slot\'s TYPE picks from the whole bank; its controls are the loaded effect\'s and go to its defaults with a new family', () => {
     const { app, emit, tap, sent } = makeApp();
     tap('mode:play');

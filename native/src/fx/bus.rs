@@ -72,8 +72,9 @@ struct Slot {
     /// A GLITCH effect: an insert on what the tracks send it (they go through it instead of
     /// straight out, the engine taking that much off their dry path); its VOLUME is MIX.
     insert: bool,
-    /// SYNC / FREE (`s<n>_free`): a delay's RATE in ms (`FREE_RATE`) instead of note values.
-    free: bool,
+    /// SYNC / FREE per control (`s<n>_free` / `s<n>_freeb`): a time control on its FREE scale
+    /// (`specs::FX_FREE_SPECS`: ms, MOD RATE Hz) instead of note values.
+    free: [bool; 2],
 }
 
 impl Slot {
@@ -98,7 +99,7 @@ impl Slot {
             a: 0.5,
             b: 0.5,
             insert: false,
-            free: false,
+            free: [false; 2],
         }
     }
 
@@ -121,8 +122,11 @@ impl Slot {
 
     /// Control 0 / 1 (a knob position) to the loaded unit, in its own scale.
     fn control(&mut self, which: usize) {
-        let free = which == 0 && self.free && !self.insert && self.family == 2;
-        let spec = if free { &specs::FREE_RATE } else { &specs::FX_BANK_SPECS[self.type_index.max(0) as usize][which] };
+        let t = self.type_index.max(0) as usize;
+        let spec = match &specs::FX_FREE_SPECS[t][which] {
+            Some(free) if self.free[which] => free,
+            _ => &specs::FX_BANK_SPECS[t][which],
+        };
         let n = if which == 0 { self.a } else { self.b };
         self.units[self.family].set(spec.id, to_value(spec, n.clamp(0.0, 1.0)));
     }
@@ -295,8 +299,12 @@ impl FxBus {
                 slot.control(1);
             }
             "free" => {
-                slot.free = v >= 0.5;
+                slot.free[0] = v >= 0.5;
                 slot.control(0);
+            }
+            "freeb" => {
+                slot.free[1] = v >= 0.5;
+                slot.control(1);
             }
             _ => {}
         }
@@ -325,14 +333,20 @@ impl FxBus {
             if let Unit::Delay(d) = &mut s.units[2] {
                 d.start();
             }
+            if let Unit::Mod(m) = &mut s.units[1] {
+                m.start();
+            }
         }
     }
 
-    /// A bar line (the sequencer's): the REVERSE delays' grains line up on it.
+    /// A bar line (the sequencer's): the REVERSE delays' grains and the synced MOD sweeps line up on it.
     pub fn bar(&mut self) {
         for s in &mut self.slots {
             if let Unit::Delay(d) = &mut s.units[2] {
                 d.bar();
+            }
+            if let Unit::Mod(m) = &mut s.units[1] {
+                m.bar();
             }
         }
     }

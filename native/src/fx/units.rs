@@ -73,6 +73,11 @@ pub struct ModFx {
     counter: i32,
     /// RING's right carrier (SPREAD detunes it).
     phase2: f64,
+    /// MOD RATE on SYNC (16th steps per sweep; 0 = FREE, `rate` in Hz), the tempo, and the bars
+    /// since PLAY (a synced sweep starts again on the bar lines its length divides).
+    sync: f64,
+    bpm: f64,
+    bars: u32,
 }
 
 impl ModFx {
@@ -97,6 +102,9 @@ impl ModFx {
             a_r: 0.0,
             counter: 0,
             phase2: 0.0,
+            sync: 0.0,
+            bpm: 120.0,
+            bars: 0,
         }
     }
 
@@ -107,9 +115,44 @@ impl ModFx {
     pub fn set(&mut self, id: &str, v: f64) {
         match id {
             // RING's FREQ / SPREAD share the LFO's rate / depth fields (one mode at a time).
-            "mod_rate" | "rm_freq" => self.rate = v,
+            "mod_rate" | "rm_freq" => {
+                self.sync = 0.0;
+                self.rate = v;
+            }
+            "mod_sync" => {
+                self.sync = pick(&MOD_SYNC_STEPS, v);
+                self.rate = self.synced_rate();
+            }
             "mod_depth" | "rm_spread" => self.depth = v,
             _ => {}
+        }
+    }
+
+    fn synced_rate(&self) -> f64 {
+        self.bpm * 4.0 / (60.0 * self.sync)
+    }
+
+    pub fn set_tempo(&mut self, bpm: f64) {
+        self.bpm = bpm;
+        if self.sync > 0.0 {
+            self.rate = self.synced_rate();
+        }
+    }
+
+    /// PLAY: the bars count from the next bar line.
+    pub fn start(&mut self) {
+        self.bars = u32::MAX;
+    }
+
+    /// A bar line: a synced sweep starts again where its length divides the bars since PLAY
+    /// (every bar for 1 BAR and shorter, every 2nd for 2 BARS ...), so it stays on the beat.
+    pub fn bar(&mut self) {
+        self.bars = self.bars.wrapping_add(1);
+        if self.sync > 0.0 {
+            let every = (self.sync / 16.0).max(1.0) as u32;
+            if self.bars.is_multiple_of(every) {
+                self.phase = 0.0;
+            }
         }
     }
 
@@ -625,8 +668,10 @@ impl Unit {
         }
     }
     pub fn set_tempo(&mut self, bpm: f64) {
-        if let Unit::Delay(u) = self {
-            u.set_tempo(bpm);
+        match self {
+            Unit::Delay(u) => u.set_tempo(bpm),
+            Unit::Mod(u) => u.set_tempo(bpm),
+            _ => {}
         }
     }
     pub fn reset(&mut self) {
@@ -653,6 +698,8 @@ const STUTTER_SLICES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 const STUTTER_HOLDS: [f64; 4] = [2.0, 4.0, 8.0, 16.0];
 const TAPE_STOP_TIMES: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
 const TAPE_STOP_EVERY: [f64; 4] = [8.0, 16.0, 32.0, 64.0];
+/// MOD RATE's note values in 16th steps per sweep (buses.ts MOD_SYNC_RATES).
+const MOD_SYNC_STEPS: [f64; 9] = [128.0, 64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5];
 const GLITCH_FADE: f64 = 0.002;
 /// A choice knob's entry (index `v`, clamped) from a table.
 fn pick(table: &[f64], v: f64) -> f64 {
@@ -685,6 +732,8 @@ pub struct DelayFx {
     sm_r: Vec<Allpass>,
     /// GLITCH (on this unit's buffer): STUTTER's slice / hold and TAPE STOP's time / how often, in 16th steps.
     gl_slice: f64, gl_hold: f64, gl_time: f64, gl_every: f64,
+    /// STUTTER's SLICE / HOLD and TAPE STOP's TIME on FREE, in ms (0 = synced, the steps above).
+    gl_slice_ms: f64, gl_hold_ms: f64, gl_time_ms: f64,
     /// Bars since TAPE STOP's period began, and samples since then.
     bars: u32,
     tape_cycle: usize,
@@ -717,6 +766,7 @@ impl DelayFx {
             sm_l: if reverse { SMEAR.iter().map(|d| Allpass::new(js::round(d * scale) as usize)).collect() } else { vec![] },
             sm_r: if reverse { SMEAR.iter().map(|d| Allpass::new(js::round(d * scale * 1.07) as usize)).collect() } else { vec![] },
             gl_slice: 1.0, gl_hold: 4.0, gl_time: 4.0, gl_every: 16.0,
+            gl_slice_ms: 0.0, gl_hold_ms: 0.0, gl_time_ms: 0.0,
             bars: 0,
             tape_cycle: 0,
         };
@@ -741,9 +791,21 @@ impl DelayFx {
                 self.time.set_target(self.target());
             }
             "dly_fdbk" => self.fdbk = v,
-            "gl_slice" => self.gl_slice = pick(&STUTTER_SLICES, v),
-            "gl_hold" => self.gl_hold = pick(&STUTTER_HOLDS, v),
-            "gl_time" => self.gl_time = pick(&TAPE_STOP_TIMES, v),
+            "gl_slice" => {
+                self.gl_slice = pick(&STUTTER_SLICES, v);
+                self.gl_slice_ms = 0.0;
+            }
+            "gl_hold" => {
+                self.gl_hold = pick(&STUTTER_HOLDS, v);
+                self.gl_hold_ms = 0.0;
+            }
+            "gl_time" => {
+                self.gl_time = pick(&TAPE_STOP_TIMES, v);
+                self.gl_time_ms = 0.0;
+            }
+            "gl_slice_ms" => self.gl_slice_ms = v.max(1.0),
+            "gl_hold_ms" => self.gl_hold_ms = v.max(1.0),
+            "gl_time_ms" => self.gl_time_ms = v.max(1.0),
             "gl_every" => self.gl_every = pick(&TAPE_STOP_EVERY, v),
             _ => {}
         }
@@ -766,7 +828,10 @@ impl DelayFx {
     /// A bar line: REVERSE's grains and STUTTER's holds start again here, so they stay on the
     /// beat; TAPE STOP's period starts on every EVERY-th bar.
     pub fn bar(&mut self) {
-        self.cycle = 0;
+        // (STUTTER on a FREE HOLD runs on from PLAY, off the grid.)
+        if !(self.mode == 7 && self.gl_hold_ms > 0.0) {
+            self.cycle = 0;
+        }
         self.bars = self.bars.saturating_add(1);
         if self.bars as f64 * 16.0 >= self.gl_every {
             self.bars = 0;
@@ -892,6 +957,7 @@ impl DelayFx {
     fn render_glitch(&mut self, in_l: &[f32], in_r: &[f32], wet_l: &mut [f32], wet_r: &mut [f32], n: usize) {
         let size = self.buf_l.len();
         let step = 60.0 * self.sr / (self.bpm * 4.0);
+        let ms = self.sr / 1000.0;
         let fade = (GLITCH_FADE * self.sr).max(1.0);
         let max_delay = (size - 2) as f64;
         for i in 0..n {
@@ -900,8 +966,8 @@ impl DelayFx {
             let (live_l, live_r) = (in_l[i] as f64, in_r[i] as f64);
             let (mut yl, mut yr) = (live_l, live_r);
             if self.mode == 7 {
-                let hold = (self.gl_hold * step).max(1.0);
-                let slice = (self.gl_slice * step).clamp(1.0, hold);
+                let hold = (if self.gl_hold_ms > 0.0 { self.gl_hold_ms * ms } else { self.gl_hold * step }).clamp(1.0, max_delay);
+                let slice = (if self.gl_slice_ms > 0.0 { self.gl_slice_ms * ms } else { self.gl_slice * step }).clamp(1.0, hold);
                 let pos = self.cycle as f64 % hold;
                 if pos >= slice {
                     let k = (pos - slice) % slice;
@@ -912,7 +978,7 @@ impl DelayFx {
                 }
             } else {
                 let every = (self.gl_every * step).max(1.0);
-                let time = (self.gl_time * step).clamp(1.0, every);
+                let time = (if self.gl_time_ms > 0.0 { self.gl_time_ms * ms } else { self.gl_time * step }).clamp(1.0, every);
                 let pos = self.tape_cycle as f64 % every;
                 let start = every - time;
                 if pos >= start {

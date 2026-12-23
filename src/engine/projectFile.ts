@@ -19,10 +19,10 @@ import { macroIds, macroSoundOf, type MacroDef } from '../instruments/macros';
 import { DEFAULT_ROLL_RATE } from '../instruments/drumSpecs';
 import { INSTRUMENTS, LIVE_MACROS, isDrum, SOUND_KINDS, linkedParams, pageParams, presetSound } from '../instruments/registry';
 import { applyTrim, deriveTrims, hiddenSound, pruneTrims, trimFor } from '../instruments/trims';
-import { BUS_PARAMS, FX_BANK, FX_DELAY_TIMES, FX_FAMILIES, FX_LIVE, NUM_BUSES, busParam, controlNorm, fxType, slotFamily } from '../fx/buses';
+import { BUSES, BUS_PARAMS, FX_BANK, FX_DELAY_TIMES, FX_FAMILIES, FX_LIVE, NUM_BUSES, altId, altSpec, busParam, controlNorm, fxType, slotFamily, slotType } from '../fx/buses';
 import { CHORD_NAMES, MAX_CHORD_NOTES } from './chords';
 import { BPM_MAX, BPM_MIN, GATE_MAX, GATE_MIN, LEVEL_IDS, RING_MAX, RING_MIN } from './mixParams';
-import { toValue } from './params';
+import { toNorm, toValue } from './params';
 import { METERS, chainBefore85, chainOrders, type InstrumentKind, type PatternSpeed } from './project';
 import { defaultLfo, LFO_PRESETS, LFO_RATES, LFO_RETRIG, LFO_SHAPES, type LfoState } from './lfo';
 
@@ -784,6 +784,21 @@ function typeV97(v: number): number {
 }
 const isTypeKeyV97 = (key: string) => /^b:\d:s\d_type$/.test(key);
 
+/**
+ * v104: MOD RATE (CHORUS / FLANGER / PHASER) is tempo-synced to start, Hz its FREE scale: a
+ * saved MOD slot goes FREE, so its stored RATE (a knob position on the Hz scale, as are its
+ * step locks and SONG lanes; one it never stored: the old default, 0.5 Hz) plays as saved.
+ */
+function modFreeV104(bus: Record<string, number>, k: number, stored: Readonly<Record<string, number>>): void {
+  for (const u of BUSES[k].slots) {
+    const free = u.kind === 'free' ? altSpec(slotType(k, u.n, bus), 'a') : null;
+    if (u.kind !== 'free' || free?.id !== 'mod_rate') continue;
+    bus[altId(u.n, 'a')] = 1;
+    // A RATE the save never had (a slot new to it) was the old default, 0.5 Hz.
+    if (!(`s${u.n}_a` in stored)) bus[`s${u.n}_a`] = toNorm(free, free.defaultValue);
+  }
+}
+
 /** v95: PERC's ALT live knobs went from VOL / GRIT to VOL / AIR LVL (its new room); a PERC still on the old pair takes the new one. */
 function percLiveV95(ch: ChannelState): void {
   if (ch.instrument === 'perc' && ch.liveFunc[0] === 'mix:volume' && ch.liveFunc[1] === 'macro:grit') ch.liveFunc = [...INSTRUMENTS.perc.liveFunc];
@@ -963,7 +978,8 @@ function busParamV87(bus: number, id: string, value: number): [string, number] |
   const family = FX_BANK[fxType(old.types[0])].family;
   if (id.endsWith('_vol')) return [`s${old.n}_vol`, Math.max(0, Math.min(1, value))];
   if (id.endsWith('_type')) return [`s${old.n}_type`, type];
-  if (id === old.a) return [`s${old.n}_a`, controlNorm(family, 'a', value)];
+  // A MOD RATE in Hz: a knob position on MOD's FREE scale (v104; `modFreeV104` sets the slot FREE).
+  if (id === old.a) return [`s${old.n}_a`, id === 'mod_rate' ? toNorm(altSpec(fxType('FLANGER'), 'a')!, value) : controlNorm(family, 'a', value)];
   if (id === old.b) return [`s${old.n}_b`, controlNorm(family, 'b', value)];
   return null;
 }
@@ -1536,6 +1552,7 @@ export function fromStored(data: unknown): Project | null {
         const v = num(stored[spec.id], p.buses[k][spec.id], spec.min, spec.max);
         p.buses[k][spec.id] = spec.options ? Math.round(v) : v;
       }
+      if (version < 104) modFreeV104(p.buses[k], k, stored);
     }
   }
   if (isObj(data.song) && Array.isArray(data.song.rows)) {

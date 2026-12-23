@@ -44,6 +44,12 @@ const STUTTER_HOLDS = [{ name: '1/8', steps: 2 }, { name: '1/4', steps: 4 }, { n
 const TAPE_STOP_TIMES = [{ name: '1/16', steps: 1 }, { name: '1/8', steps: 2 }, { name: '1/4', steps: 4 }, { name: '1/2', steps: 8 }, { name: '1 BAR', steps: 16 }] as const;
 const TAPE_STOP_EVERY = [{ name: '1/2 BAR', steps: 8 }, { name: '1 BAR', steps: 16 }, { name: '2 BARS', steps: 32 }, { name: '4 BARS', steps: 64 }] as const;
 
+/** MOD RATE's note values (v104): one sweep per value, so a chorus / flanger / phaser moves with the bars. */
+const MOD_SYNC_RATES = [
+  { name: '8 BARS', steps: 128 }, { name: '4 BARS', steps: 64 }, { name: '2 BARS', steps: 32 }, { name: '1 BAR', steps: 16 },
+  { name: '1/2', steps: 8 }, { name: '1/4', steps: 4 }, { name: '1/8', steps: 2 }, { name: '1/16', steps: 1 }, { name: '1/32', steps: 0.5 },
+] as const;
+
 /** Tempo-synced delay times, in 16th steps. */
 export const FX_DELAY_TIMES = [
   { name: '1/32', steps: 0.5 }, { name: '1/16T', steps: 2 / 3 }, { name: '1/16', steps: 1 }, { name: '1/8T', steps: 4 / 3 },
@@ -62,7 +68,8 @@ const exp = (id: string, name: string, min: number, max: number, defaultValue: n
  */
 export const FX_FAMILIES: readonly { name: string; a: ParamSpec; b: ParamSpec }[] = [
   { name: 'DIST', a: linear('drv_drive', 'DRIVE', 0, 1, 0.4), b: exp('drv_tone', 'TONE', 300, 16000, 5000, 'HZ', 0) },
-  { name: 'MOD', a: exp('mod_rate', 'RATE', 0.05, 10, 0.5, 'HZ', 2), b: linear('mod_depth', 'DEPTH', 0, 1, 0.5) },
+  // MOD RATE: synced (one sweep per note value) since v104; a tap on it = FREE (Hz, `MOD_FREE`).
+  { name: 'MOD', a: choice('mod_sync', 'RATE', MOD_SYNC_RATES.map((d) => d.name), 3), b: linear('mod_depth', 'DEPTH', 0, 1, 0.5) },
   { name: 'DELAY', a: choice('dly_rate', 'RATE', FX_DELAY_TIMES.map((d) => d.name), 4), b: linear('dly_fdbk', 'FDBK', 0, 1.1, 0.4) },
   { name: 'VERB', a: linear('vrb_size', 'SIZE', 0, 1, 0.5), b: linear('vrb_len', 'LENGTH', 0, 1, 0.5) },
   // GLITCH (v97): STUTTER's controls (TAPE STOP has its own); runs on the slot's delay unit.
@@ -98,10 +105,52 @@ export function typeSpec(type: number, which: 'a' | 'b'): ParamSpec {
  * almost half the knob. Its delays glide to a new time (the echoes bend in pitch).
  */
 export const FREE_RATE: ParamSpec = exp('dly_ms', 'RATE', 1, 2000, 250, 'MS', 0);
+/** MOD RATE on FREE (v104; was its only scale): Hz. */
+const MOD_FREE: ParamSpec = exp('mod_rate', 'RATE', 0.05, 10, 0.5, 'HZ', 2);
+/** STUTTER's SLICE / HOLD and TAPE STOP's TIME on FREE (v104): milliseconds. */
+const FREE_SLICE: ParamSpec = exp('gl_slice_ms', 'SLICE', 5, 1000, 125, 'MS', 0);
+const FREE_HOLD: ParamSpec = exp('gl_hold_ms', 'HOLD', 20, 4000, 500, 'MS', 0);
+const FREE_TIME: ParamSpec = exp('gl_time_ms', 'TIME', 20, 4000, 500, 'MS', 0);
 
-/** Whether control `which` of bank entry `type` can go FREE (a delay's RATE). */
-export const canFree = (type: number, which: 'a' | 'b'): boolean =>
-  which === 'a' && FX_BANK[Math.min(FX_BANK.length - 1, Math.max(0, Math.round(type)))].family === DELAY;
+/**
+ * A time control's FREE scale, which a tap on its knob switches to and back (v104; the delays'
+ * RATE since v98). Every time control is tempo-synced to start (note values): the delays' RATE,
+ * MOD RATE (not RING's FREQ), STUTTER's SLICE / HOLD and TAPE STOP's TIME go FREE in ms (MOD in
+ * Hz); TAPE STOP's EVERY stays in bars. Null: not a time control. A slot's `s<n>_free`
+ * (control a) / `s<n>_freeb` (control b) = 1: FREE.
+ */
+export function altSpec(type: number, which: 'a' | 'b'): ParamSpec | null {
+  const t = FX_BANK[Math.min(FX_BANK.length - 1, Math.max(0, Math.round(type)))];
+  if (t.family === DELAY) return which === 'a' ? FREE_RATE : null;
+  if (t.family === MOD) return which === 'a' && !t.a ? MOD_FREE : null;
+  if (t.name === 'STUTTER') return which === 'a' ? FREE_SLICE : FREE_HOLD;
+  if (t.name === 'TAPE STOP') return which === 'a' ? FREE_TIME : null;
+  return null;
+}
+
+/** The note values a synced time control's choices stand for (16th steps), by its id. */
+const NOTE_STEPS: Readonly<Record<string, readonly { steps: number }[]>> = {
+  dly_rate: FX_DELAY_TIMES, mod_sync: MOD_SYNC_RATES, gl_slice: STUTTER_SLICES, gl_hold: STUTTER_HOLDS, gl_time: TAPE_STOP_TIMES,
+};
+/** A time control's length in ms at `bpm` (`stored`: its knob position on `spec`; a rate in Hz: one cycle). */
+export function timeMs(spec: ParamSpec, stored: number, bpm: number): number {
+  const v = toValue(spec, stored);
+  const notes = NOTE_STEPS[spec.id];
+  if (notes) return (notes[Math.min(notes.length - 1, Math.max(0, Math.round(v)))].steps * 60000) / (bpm * 4);
+  return spec.unit === 'HZ' ? 1000 / v : v;
+}
+/** The knob position on `spec` nearest `ms` (FREE: that time, clamped; SYNC: the nearest note value). */
+export function timeStored(spec: ParamSpec, ms: number, bpm: number): number {
+  const notes = NOTE_STEPS[spec.id];
+  if (notes) {
+    let best = 0;
+    const off = (steps: number) => Math.abs(Math.log((steps * 60000) / (bpm * 4) / ms));
+    notes.forEach((d, i) => { if (off(d.steps) < off(notes[best].steps)) best = i; });
+    return toNorm(spec, best);
+  }
+  const v = spec.unit === 'HZ' ? 1000 / ms : ms;
+  return toNorm(spec, Math.min(spec.max, Math.max(spec.min, v)));
+}
 
 /** A bank entry's index by name. */
 export const fxType = (name: string): number => Math.max(0, FX_BANK.findIndex((t) => t.name === name));
@@ -122,7 +171,7 @@ export const BUSES: readonly BusDef[] = [
   {
     name: 'FX 1', slots: [
       { kind: 'comp' },
-      { kind: 'free', n: 2, type: 'FLANGER', vol: 0, a: 0.3 },
+      { kind: 'free', n: 2, type: 'FLANGER', vol: 0, a: 2 }, // RATE 2 BARS
       { kind: 'free', n: 3, type: 'TAPE', vol: 0, b: 0.35 },
       { kind: 'filter' },
     ],
@@ -195,8 +244,9 @@ const TONE_PARAMS: readonly ParamSpec[] = [
 /** Each bus's parameters, by id (as stored and sent: a free slot's controls as knob positions). */
 export const BUS_PARAMS: readonly (readonly ParamSpec[])[] = BUSES.map((b) => [
   ...b.slots.flatMap(slotSpecs),
-  // Each free slot's SYNC / FREE (v98; no knob: a tap on its RATE knob): 1 = a delay's RATE in ms.
-  ...b.slots.flatMap((u) => (u.kind === 'free' ? [linear(`s${u.n}_free`, 'FREE', 0, 1, 0)] : [])),
+  // Each free slot's time controls on FREE (no knob: a tap on the control; `altSpec`):
+  // `s<n>_free` control a (v98, a delay's RATE in ms), `s<n>_freeb` control b (v104).
+  ...b.slots.flatMap((u) => (u.kind === 'free' ? [linear(`s${u.n}_free`, 'FREE', 0, 1, 0), linear(`s${u.n}_freeb`, 'FREE', 0, 1, 0)] : [])),
   ...(b.tone ? TONE_PARAMS.map((s) => ({ ...s, defaultValue: b.tone![s.id] ?? s.defaultValue })) : []),
 ]);
 
@@ -228,29 +278,10 @@ export function slotType(bus: number, n: number, values: Readonly<Record<string,
   return Math.min(FX_BANK.length - 1, Math.max(0, t));
 }
 
-/** A free slot's SYNC / FREE: on FREE (and holding a delay) its RATE is in ms. */
-export const slotFree = (n: number, values: Readonly<Record<string, number>>): boolean => (values[`s${n}_free`] ?? 0) >= 0.5;
-
-/**
- * A delay RATE's time in ms at `bpm`: `stored` its knob position in the spec it is on (FREE:
- * `FREE_RATE`, else the note values), for the SYNC / FREE switch to keep the time.
- */
-export function rateMs(stored: number, free: boolean, bpm: number): number {
-  if (free) return toValue(FREE_RATE, stored);
-  const i = Math.round(toValue(FX_FAMILIES[DELAY].a, stored));
-  return (FX_DELAY_TIMES[Math.min(FX_DELAY_TIMES.length - 1, Math.max(0, i))].steps * 60000) / (bpm * 4);
-}
-
-/** The knob position on the other scale nearest `ms` (to FREE: that time; to SYNC: the nearest note value). */
-export function rateStored(ms: number, free: boolean, bpm: number): number {
-  if (free) return toNorm(FREE_RATE, Math.min(FREE_RATE.max, Math.max(FREE_RATE.min, ms)));
-  let best = 0;
-  FX_DELAY_TIMES.forEach((d, i) => {
-    const at = (s: number) => Math.abs(Math.log((s * 60000) / (bpm * 4) / ms));
-    if (at(d.steps) < at(FX_DELAY_TIMES[best].steps)) best = i;
-  });
-  return toNorm(FX_FAMILIES[DELAY].a, best);
-}
+/** The id of a free slot's FREE flag for control `which`. */
+export const altId = (n: number, which: 'a' | 'b'): string => (which === 'a' ? `s${n}_free` : `s${n}_freeb`);
+/** Whether a free slot's control `which` is on FREE (`altSpec`). */
+export const slotAlt = (n: number, which: 'a' | 'b', values: Readonly<Record<string, number>>): boolean => (values[altId(n, which)] ?? 0) >= 0.5;
 
 /** The family of the effect a bus's free slot `n` holds now. */
 export function slotFamily(bus: number, n: number, values: Readonly<Record<string, number>>): number {
@@ -271,10 +302,10 @@ export function busKnob(bus: number, id: string, values: Readonly<Record<string,
   const family = FX_FAMILIES[slotFamily(bus, k.n, values)];
   // A GLITCH slot is an insert: its VOLUME is MIX (dry / effected, for what the tracks put through it).
   if (k.knob === 'vol') return { spec: { ...spec, name: family.name === 'GLITCH' ? 'MIX' : family.name }, control: false };
-  // The loaded effect's own spec (else its family's) under the slot's id; a delay's RATE on FREE in ms.
+  // The loaded effect's own spec (else its family's) under the slot's id; a time control on FREE its `altSpec`.
   const t = slotType(bus, k.n, values);
-  const free = canFree(t, k.knob) && slotFree(k.n, values);
-  return { spec: { ...(free ? FREE_RATE : typeSpec(t, k.knob)), id }, control: true };
+  const alt = slotAlt(k.n, k.knob, values) ? altSpec(t, k.knob) : null;
+  return { spec: { ...(alt ?? typeSpec(t, k.knob)), id }, control: true };
 }
 /** A free slot's control: its stored knob position as the value the panel shows, and back. */
 export const controlValue = (spec: ParamSpec, stored: number): number => toValue(spec, stored);
