@@ -8,3 +8,5 @@ dist-lab-artifact
 native/target
 android/app/src/main/jniLibs
 src/worklet/engineWasm.gen.ts
+apk-dl/
+*.apk
