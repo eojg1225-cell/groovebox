@@ -288,7 +288,8 @@ export const INSTRUMENTS: Record<SoundKind, InstrumentEntry> = {
     funcLayout: SNARE_FUNC,
     presets: SNARE_PRESETS, drum: true, baseNote: DRUM_ROOT },
   hat: {
-    name: 'HAT', gain: 1.783, live: ['fx1:s2_vol', 'macro:attack'], liveFunc: ['mix:volume', 'air'], params: HAT_PARAMS,
+    // gain 1.0 since v103: 5 dB under the gated match (1.783), whose 30 ms hit peaked 6 dB over the KICK's.
+    name: 'HAT', gain: 1.0, live: ['fx1:s2_vol', 'macro:attack'], liveFunc: ['mix:volume', 'air'], params: HAT_PARAMS,
     // The metal's character on 5, AIR (its natural room, v81) on 6, the click's on 7.
     layout: drumPage(HAT_ELEMENTS, ['c_tone', 'm_pitch'], ['m_tone', 'm_noise'], ['air', 'hairsize'], ['c_reso', 'c_noise']),
     funcLayout: HAT_FUNC,

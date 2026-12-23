@@ -1466,6 +1466,36 @@ function typeGainV49(p: Project): void {
   if (over > 1) p.master = Math.min(1, p.master * over);
 }
 
+/** The HAT's type gain before v103 (its hits sat 6 dB over the KICK's peak: it was too loud). */
+const HAT_GAIN_V103 = 1.783;
+/**
+ * v103: the HAT's type gain came down 5 dB (1.783 -> 1.0), so a saved HAT's VOLUME (the track,
+ * its step locks and SONG lanes `m:<track>:volume`) is raised by as much and the project plays
+ * as it was mixed (the audio taper's VOLUME reaches +6 dB, so it always fits).
+ */
+function hatGainV103(p: Project): void {
+  const k = HAT_GAIN_V103 / INSTRUMENTS.hat.gain!;
+  const hat = (i: number) => p.channels[i]?.instrument === 'hat';
+  const up = (v: number) => Math.min(2, v * k);
+  p.channels.forEach((c, i) => { if (hat(i)) c.volume = up(c.volume); });
+  const fix = (steps: Step[]) => {
+    for (const st of steps) {
+      if (!st.locks) continue;
+      for (const key in st.locks) {
+        const t = parseAutoKey(key);
+        if (t?.kind === 'm' && t.id === 'volume' && hat(t.index)) st.locks[key] = up(st.locks[key]);
+      }
+    }
+  };
+  for (const c of p.channels) for (const pat of c.patterns) { fix(pat.steps); if (pat.savedNotes) fix(pat.savedNotes.steps); }
+  if (p.song.auto) {
+    for (const key in p.song.auto) {
+      const t = parseAutoKey(key);
+      if (t?.kind === 'm' && t.id === 'volume' && hat(t.index)) p.song.auto[key] = p.song.auto[key].map(([at, v]) => [at, up(v)]);
+    }
+  }
+}
+
 /** Read a stored project. Returns null only when the data has no channels at all. */
 export function fromStored(data: unknown): Project | null {
   if (!isObj(data) || !Array.isArray(data.channels) || data.channels.length === 0) return null;
@@ -1595,6 +1625,7 @@ export function fromStored(data: unknown): Project | null {
   if (version < 92) modV92(p, data, version);
   if (version < 93) delayV93(p, data);
   if (version < 99) lfoV99(p, data.lfo);
+  if (version < 103) hatGainV103(p);
   // v70 / v71: SONG lanes as step locks: a BASS's / LEAD's TIMBRE follows its wave, a PAD's FM
   // LVL, FM LVL2 and FEEDBACK lanes go.
   if (version < 79 && p.song.auto) {

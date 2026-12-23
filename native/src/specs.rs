@@ -298,7 +298,7 @@ pub fn type_gain(kind: SoundKind) -> f64 {
     match kind {
         SoundKind::Kick => 0.565,
         SoundKind::Snare => 0.467,
-        SoundKind::Hat => 1.783,
+        SoundKind::Hat => 1.0,
         SoundKind::Perc => 0.537,
         SoundKind::Bass => 0.557,
         SoundKind::Pad => 0.413,

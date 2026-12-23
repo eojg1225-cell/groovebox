@@ -3211,7 +3211,9 @@ describe('BASS / PLUCK: one envelope, envelope filter, sidechain, onboard FX', (
         return loudness(ch, kind, { ...defaultSound(kind), ...macroSound(kind, t, 0.5, specs), timbre: t, intensity: 0.5 });
       });
       const presets = kind === 'bass' || kind === 'lead' ? INSTRUMENTS[kind].presets.map((_, i) => loudness(ch, kind, presetSound(kind, i))) : [];
-      return [...waves, ...presets];
+      // The HAT sits 5 dB under the gated match since v103 (its short hit peaked far over the rest).
+      const under = kind === 'hat' ? 20 * Math.log10(1.783 / INSTRUMENTS.hat.gain!) : 0;
+      return [...waves, ...presets].map((l) => l + under);
     });
     expect(Math.max(...levels) - Math.min(...levels)).toBeLessThan(1);
   }, 30_000);
@@ -5274,7 +5276,7 @@ describe('v49: track type gains from the gated loudness measure', () => {
     stored.version = 48;
     stored.channels.forEach((c: { volume: number }, i: number) => { c.volume = i === 2 ? 0.8 : 0.5; }); // a silent HAT at 0.8
     const p = fromStored(stored)!;
-    expect(p.channels[2].volume).toBe(1);
+    expect(p.channels[2].volume).toBeCloseTo(1.783 / INSTRUMENTS.hat.gain!, 6); // capped at 1, then v103's HAT gain
     expect(p.channels[0].volume).toBeCloseTo((0.5 * old.kick) / INSTRUMENTS.kick.gain!, 4);
     expect(p.master).toBe(0.8);
   });
@@ -5584,5 +5586,25 @@ describe('VOLUME: an audio taper (2026-12)', () => {
     const back = fromStored(stored)!;
     expect(back.channels[0].volume).toBe(0.37);
     expect(back.channels[1].volume).toBe(1.6);
+  });
+});
+
+describe('v103: the HAT 5 dB down', () => {
+  it("a saved HAT's VOLUME (track, step locks, SONG lanes) is raised by as much, so it plays as saved; other tracks keep theirs", () => {
+    const stored = JSON.parse(JSON.stringify(toStored(createDefaultProject())));
+    stored.version = 102;
+    stored.channels[2].volume = 0.6;
+    stored.channels[0].volume = 0.6;
+    stored.channels[0].patterns[0].steps = [{ i: 0, n: 33, l: { 'm:2:volume': 0.5, 'm:0:volume': 0.5 } }];
+    stored.song = { ...(stored.song ?? {}), a: { 'm:2:volume': [[0, 0.4]], 'm:0:volume': [[0, 0.4]] } };
+    const p = fromStored(stored)!;
+    const k = 1.783 / INSTRUMENTS.hat.gain!;
+    expect(INSTRUMENTS.hat.gain).toBe(1);
+    expect(p.channels[2].volume).toBeCloseTo(0.6 * k, 9);
+    expect(p.channels[0].volume).toBe(0.6);
+    expect(p.channels[0].patterns[0].steps[0].locks!['m:2:volume']).toBeCloseTo(0.5 * k, 9);
+    expect(p.channels[0].patterns[0].steps[0].locks!['m:0:volume']).toBe(0.5);
+    expect(p.song.auto!['m:2:volume'][0][1]).toBeCloseTo(0.4 * k, 9);
+    expect(p.song.auto!['m:0:volume'][0][1]).toBe(0.4);
   });
 });
