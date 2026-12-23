@@ -241,3 +241,4 @@ M2 (mixer + FX) mostly done. Done: sequencer (gates, ties incl. across the loop 
 - HAT 5 dB down (2026-12-23, v103): the HAT's type gain 1.783 -> 1.0 (its short hit peaked 6 dB over the KICK's); saved HAT VOLUMEs (track, locks, lanes) raised x1.783 on load, so they play as saved.
 - SYNC / FREE on every FX time control (2026-12-23, v104): a tap on MOD RATE, STUTTER SLICE / HOLD or TAPE STOP TIME switches it between note values and ms / Hz (as DELAY RATE since v98), keeping the time; all start on SYNC (MOD RATE is now synced to start; saved MOD slots load FREE at their Hz).
 - DRIVE MODE (2026-12-23, v105): a tap on any type's DRIVE knob switches DIST / TAPE (a softer, lopsided saturation darkening as it drives, level-matched), for a less digital jungle kick blast.
+- TAPE drive darker (2026-12-23): its roll-off 9 kHz x DRIVE^-0.45, at least 1.8 kHz (was 12 kHz x DRIVE^-0.35, 2.5 kHz); a hard-driven kick has about half DIST's top.

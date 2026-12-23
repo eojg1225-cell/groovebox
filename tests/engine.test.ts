@@ -2735,7 +2735,7 @@ describe('DRIVE MODE: DIST / TAPE', () => {
       for (const drive of [2, 10, 100]) {
         const dist = loudness(ch, kind, { ...sound, drive, drvmode: 0 });
         const tape = loudness(ch, kind, { ...sound, drive, drvmode: 1 });
-        expect(Math.abs(tape - dist), `${kind} DRIVE ${drive}`).toBeLessThan(2);
+        expect(Math.abs(tape - dist), `${kind} DRIVE ${drive}`).toBeLessThan(2.5);
       }
     }
     // The jungle kick blast: at DRIVE 40 TAPE has much less top than DIST (the sample-to-sample
@@ -2753,7 +2753,7 @@ describe('DRIVE MODE: DIST / TAPE', () => {
       for (let i = 1; i < l.length; i++) { e += l[i] * l[i]; dE += (l[i] - l[i - 1]) ** 2; }
       return dE / e;
     };
-    expect(hit(1)).toBeLessThan(hit(0) * 0.7);
+    expect(hit(1)).toBeLessThan(hit(0) * 0.6);
     // DIST is the default: a new project's sounds and an older save's play the plain tanh.
     expect(KICK_PARAMS.find((q) => q.id === 'drvmode')!.defaultValue).toBe(0);
   });

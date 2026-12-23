@@ -47,9 +47,9 @@ const TAPE_BIAS: f64 = 0.3;
 /// TAPE drive's head roll-off: a one-pole low-pass after the curve, TAPE_TOP Hz at a touch of
 /// DRIVE falling as DRIVE^-TAPE_DARKEN, never under TAPE_FLOOR, so a hard drive turns warm
 /// and dull instead of fizzy. The HAT, which lives up there, darkens less (HAT_*).
-const TAPE_TOP: f64 = 12000.0;
-const TAPE_DARKEN: f64 = 0.35;
-const TAPE_FLOOR: f64 = 2500.0;
+const TAPE_TOP: f64 = 9000.0;
+const TAPE_DARKEN: f64 = 0.45;
+const TAPE_FLOOR: f64 = 1800.0;
 const HAT_DARKEN: f64 = 0.12;
 const HAT_FLOOR: f64 = 9000.0;
 /// The HAT's TAPE comes out a little quieter still (its top is where the roll-off starts).
