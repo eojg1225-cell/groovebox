@@ -376,6 +376,7 @@ impl Host {
     }
 
     fn status(&mut self) {
+        let tamed = self.engine.take_tamed();
         let e = &self.engine;
         let load = self.busy / (self.since_status as f64 / self.sample_rate);
         self.busy = 0.0;
@@ -386,7 +387,7 @@ impl Host {
         }
         let _ = write!(
             s,
-            "{{\"type\":\"status\",\"peakL\":{},\"peakR\":{},\"frame\":{},\"playing\":{},\"barPhase\":{},\"barSteps\":{},\"songRow\":{},\"songBar\":{},\"load\":{},\"countIn\":{},\"steps\":[",
+            "{{\"type\":\"status\",\"peakL\":{},\"peakR\":{},\"frame\":{},\"playing\":{},\"barPhase\":{},\"barSteps\":{},\"songRow\":{},\"songBar\":{},\"load\":{},\"countIn\":{},\"tamed\":{},\"steps\":[",
             num(e.peak_l),
             num(e.peak_r),
             num(e.frame),
@@ -396,7 +397,8 @@ impl Host {
             e.song_row,
             e.song_bar,
             num(load),
-            e.count_beats()
+            e.count_beats(),
+            tamed
         );
         for (ch, st) in e.current_step.iter().enumerate() {
             let _ = write!(s, "{}{}", if ch > 0 { "," } else { "" }, st);

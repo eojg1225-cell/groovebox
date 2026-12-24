@@ -2759,6 +2759,32 @@ describe('DRIVE MODE: DIST / TAPE', () => {
   });
 });
 
+describe('SAFE LEVEL', () => {
+  it('off by default; on, the master never passes its lower ceiling and loud music is held under it', () => {
+    const loud = () => {
+      const p = kickProject([0, 2, 4, 6, 8, 10, 12, 14], { bpm: 120 });
+      p.master = 2;
+      p.channels[0].volume = 2;
+      return p;
+    };
+    const run = (db: number) => {
+      const e = engineWith(loud());
+      e.handleMessage({ type: 'setSafeLevel', db });
+      e.handleMessage({ type: 'transport', playing: true });
+      return render(e, 4);
+    };
+    const off = run(0);
+    const peakDb = (x: Float32Array, from = 0) => 20 * Math.log10(stats(x.subarray(from)).peak);
+    expect(peakDb(off.l)).toBeGreaterThan(-1.5); // the plain -1 dBFS limiter, as before
+    const safe = run(12);
+    expect(peakDb(safe.l)).toBeLessThanOrEqual(-13 + 0.05);
+    // Held: after the loudness stage settles, the mix sits well under that ceiling.
+    let e = 0;
+    for (let i = SR * 2; i < SR * 4; i++) e += safe.l[i] * safe.l[i];
+    expect(10 * Math.log10(e / (SR * 2))).toBeLessThan(-18);
+  });
+});
+
 describe('v83 drum ties', () => {
   it('an older save\'s drum note lengths go back to one hit; synth ties stay', () => {
     const p = createDefaultProject();
@@ -4201,6 +4227,45 @@ describe('FX buses (v41)', () => {
     // A new project: everything on SYNC.
     const d = createDefaultProject();
     for (const b of d.buses) for (const id in b) if (/_free/.test(id)) expect(b[id], id).toBe(0);
+  });
+
+  it('SWEEP: FDBK means what it means on the other delays (no runaway from the middle of the knob)', () => {
+    const x = burst(6);
+    const tail = (fdbk: number) => {
+      const out = runBus(1, only(1, slot(2, 'SWEEP', 1, TIME('1/8'), fdbk)), x);
+      let p = 0;
+      for (let i = SR * 5; i < SR * 6; i++) p = Math.max(p, Math.abs(out[i]));
+      return p;
+    };
+    expect(tail(0.9)).toBeLessThan(0.01); // dies away within 5 s, as TAPE does
+    expect(tail(0.7)).toBeLessThan(0.002);
+  });
+
+  it('the return guard: a runaway delay never passes -6 dBFS, and held there it is turned down 12 dB', () => {
+    // TAPE at FDBK 1.1 (past unity on purpose) fed a loud burst: it runs away and stays.
+    const x = Float32Array.from({ length: SR * 6 }, (_, i) => (i < SR * 0.5 ? Math.sin(i * 0.05) * 0.9 : 0));
+    const out = runBus(1, only(1, slot(2, 'TAPE', 1, TIME('1/8'), 1.1)), x);
+    expect(stats(out).peak).toBeLessThanOrEqual(0.5 + 1e-4);
+    const rms = (a: number, b: number) => { let e = 0; for (let i = a; i < b; i++) e += out[i] * out[i]; return Math.sqrt(e / (b - a)); };
+    const early = rms(SR * 0.6, SR * 1.0);
+    const late = rms(SR * 5, SR * 6);
+    expect(early).toBeGreaterThan(0.2); // it did run away
+    expect(late).toBeLessThan(early * 0.35); // and was turned down
+    expect(late).toBeGreaterThan(0.02); // a plateau, not silence
+    // An ordinary echo is left alone: the same delay at FDBK 0.5 on a quiet input passes untouched.
+    const q = Float32Array.from({ length: SR * 2 }, (_, i) => (i < 4800 ? Math.sin(i * 0.3) * 0.2 : 0));
+    const plain = runBus(1, only(1, slot(2, 'TAPE', 1, TIME('1/8'), 0.5)), q);
+    expect(stats(plain).peak).toBeLessThan(0.45);
+    // A long reverb tail dies with its input and is never taken for one: a HALL at full LENGTH
+    // after a loud chord decays exactly as the same chord 20 dB down does (where nothing acts).
+    const chord = (g: number) => Float32Array.from({ length: SR * 6 }, (_, i) => (i < SR * 1.5 ? (Math.sin(i * 0.02) + Math.sin(i * 0.031)) * 0.2 * g : 0));
+    const hall = { ...only(1, slot(3, 'HALL', 1, 1, 1)) };
+    const big = runBus(1, hall, chord(0.5));
+    const small = runBus(1, hall, chord(0.05));
+    let worst = 0;
+    for (let i = SR * 2; i < SR * 6; i += 480) worst = Math.max(worst, Math.abs(big[i] - small[i] * 10));
+    expect(stats(big).peak).toBeLessThan(0.5);
+    expect(worst).toBeLessThan(stats(big.subarray(SR * 2)).peak * 0.01 + 1e-6);
   });
 
   it('DELAY RATE on FREE: the echo comes back at its time in ms, whatever the tempo; the knob shows ms', () => {

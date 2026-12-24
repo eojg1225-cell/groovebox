@@ -698,6 +698,8 @@ const STUTTER_SLICES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 const STUTTER_HOLDS: [f64; 4] = [2.0, 4.0, 8.0, 16.0];
 const TAPE_STOP_TIMES: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
 const TAPE_STOP_EVERY: [f64; 4] = [8.0, 16.0, 32.0, 64.0];
+/// SWEEP's band-pass make-up (the echoes as loud as TAPE's).
+const SWEEP_GAIN: f64 = 1.6;
 /// MOD RATE's note values in 16th steps per sweep (buses.ts MOD_SYNC_RATES).
 const MOD_SYNC_STEPS: [f64; 9] = [128.0, 64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5];
 const GLITCH_FADE: f64 = 0.002;
@@ -878,7 +880,10 @@ impl DelayFx {
         let hp = one_pole(hp_hz, sr);
         let sat = match m { 3 => 2.0, 2 => 1.3, _ => 1.0 };
         let wow = match m { 3 => 0.004, 2 => 0.0025, _ => 0.0 };
-        let fb = if m == 6 { self.fdbk * 0.3 } else { self.fdbk };
+        // SWEEP's band-pass makes up its level (x SWEEP_GAIN) inside the loop: its feedback is
+        // taken down by as much, so FDBK means on SWEEP what it means on the other delays (it
+        // used to run away from about the middle of the knob).
+        let fb = if m == 6 { self.fdbk * 0.3 } else if m == 4 { self.fdbk / SWEEP_GAIN } else { self.fdbk };
         let lfo_inc = (self.bpm / 60.0 / 8.0) / sr;
         for i in 0..n {
             self.lfo += if m == 4 { lfo_inc } else if m == 2 || m == 3 { 0.6 / sr } else { 0.0 };
@@ -909,8 +914,8 @@ impl DelayFx {
                 }
                 self.bp_l.process(fl);
                 self.bp_r.process(fr);
-                fl = self.bp_l.band * 1.6;
-                fr = self.bp_r.band * 1.6;
+                fl = self.bp_l.band * SWEEP_GAIN;
+                fr = self.bp_r.band * SWEEP_GAIN;
                 yl = fl;
                 yr = fr;
             }

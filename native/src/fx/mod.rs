@@ -2,6 +2,7 @@
 
 pub mod bus;
 pub mod compressor;
+pub mod guard;
 pub mod limiter;
 pub mod track_cut;
 pub mod units;

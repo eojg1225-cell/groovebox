@@ -1003,6 +1003,7 @@ impl Engine {
                     self.auto_fill_on[c] = tracks.get(c).is_some_and(|t| t.as_bool().unwrap_or(t.as_f64().is_some_and(|x| x != 0.0))) as u8;
                 }
             }
+            "setSafeLevel" => self.limiter.set_safe(num_or(msg, "db", 0.0)),
             "setClick" => {
                 self.click_on = is_true(msg, "on");
                 self.click_level = num_or(msg, "level", 0.0).min(1.0).max(0.0);
@@ -1276,6 +1277,17 @@ impl Engine {
 
     pub fn bar_steps(&self) -> usize {
         self.bar_len
+    }
+
+    /// The buses whose return guard tamed a runaway since the last call: bit k = FX k + 1.
+    pub fn take_tamed(&mut self) -> u32 {
+        let mut bits = 0;
+        for (k, b) in self.buses.iter_mut().enumerate() {
+            if b.take_tamed() {
+                bits |= 1 << k;
+            }
+        }
+        bits
     }
 
     pub fn reset_peaks(&mut self) {

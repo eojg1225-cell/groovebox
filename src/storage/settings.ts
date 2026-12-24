@@ -23,6 +23,11 @@ export const COUNT_INS = ['OFF', '1 BAR', '2 BARS'] as const;
 export const METRONOMES = ['OFF', 'RECORDING', 'ALWAYS'] as const;
 /** CLICK LEVEL choices, %. */
 export const CLICK_LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const;
+/**
+ * SAFE LEVEL: the master's ceiling this much lower, with a loudness stage holding the mix
+ * under it (native/src/fx/limiter.rs), for headphones. OFF by default.
+ */
+export const SAFE_LEVELS = [{ name: 'OFF', db: 0 }, { name: '-6 DB', db: 6 }, { name: '-12 DB', db: 12 }] as const;
 /** HOLD + RESET: track / FX / LFO buttons held while RESET is pressed are kept out of it, or are all it resets. */
 export const HOLD_RESETS = ['KEEP HELD', 'RESET HELD'] as const;
 /** HOLD + PATTERN: track buttons held while A-H is pressed keep their pattern (the others switch), or are the only ones that switch. */
@@ -37,6 +42,8 @@ interface DeviceSettings {
   metronome: number;
   /** Index into CLICK_LEVELS. */
   clickLevel: number;
+  /** Index into SAFE_LEVELS. */
+  safeLevel: number;
   /** Index into HOLD_RESETS. */
   holdReset: number;
   /** Index into HOLD_PATTERNS. */
@@ -81,10 +88,10 @@ const CHAIN_DEFAULTS = Object.fromEntries(CHAIN_KINDS.map((k) => [CHAIN_SETTING[
 const CHAIN_CHOICES = Object.fromEntries(CHAIN_KINDS.map((k) => [CHAIN_SETTING[k], chainOrders(k).length])) as Record<(typeof CHAIN_SETTING)[keyof typeof CHAIN_SETTING], number>;
 
 const KEY = 'groovebox.device';
-const DEFAULTS: DeviceSettings = { countIn: 0, metronome: 0, clickLevel: 7, holdReset: 0, holdPattern: 0, glideCurve: 0, autoFill: 4, autoFillTracks: 0, knobSpeed: 1, knobAccel: 1, touchDelay: 3, holdTime: 1, screenOn: 0, theme: 0, saturation: 2, invert: 0, ...CHAIN_DEFAULTS };
+const DEFAULTS: DeviceSettings = { countIn: 0, metronome: 0, clickLevel: 7, safeLevel: 0, holdReset: 0, holdPattern: 0, glideCurve: 0, autoFill: 4, autoFillTracks: 0, knobSpeed: 1, knobAccel: 1, touchDelay: 3, holdTime: 1, screenOn: 0, theme: 0, saturation: 2, invert: 0, ...CHAIN_DEFAULTS };
 /** How many choices each setting has. */
 const CHOICES: Record<keyof DeviceSettings, number> = {
-  countIn: COUNT_INS.length, metronome: METRONOMES.length, clickLevel: CLICK_LEVELS.length, holdReset: HOLD_RESETS.length, holdPattern: HOLD_PATTERNS.length,
+  countIn: COUNT_INS.length, metronome: METRONOMES.length, clickLevel: CLICK_LEVELS.length, safeLevel: SAFE_LEVELS.length, holdReset: HOLD_RESETS.length, holdPattern: HOLD_PATTERNS.length,
   glideCurve: GLIDE_CURVES.length, autoFill: AUTO_FILL_STEPS.length, autoFillTracks: AUTO_FILL_TRACKS.length,
   knobSpeed: KNOB_SPEEDS.length, knobAccel: 2, touchDelay: TOUCH_DELAYS.length, holdTime: HOLD_TIMES.length, screenOn: 2, theme: 4, saturation: 3, invert: 2,
   ...CHAIN_CHOICES,

@@ -90,6 +90,8 @@ export type MainToWorklet =
   | { type: 'transport'; playing: boolean; song?: boolean; fromRow?: number; fromBar?: number; fromChannel?: number; fromStep?: number; countIn?: number; gen?: number }
   /** METRONOME: the click on the beats while playing (on), and its level 0..1 (COUNT-IN too). */
   | { type: 'setClick'; on: boolean; level: number }
+  /** SAFE LEVEL: the master limiter's ceiling `db` lower, with a loudness stage under it (0 = off). */
+  | { type: 'setSafeLevel'; db: number }
   /** Replace the song (sent after every song edit; small). */
   | { type: 'setSong'; song: Song }
   /** GLIDE CURVE (index into GLIDE_CURVES): how every patch glide moves, JAM and SONG. */
@@ -150,6 +152,8 @@ export type WorkletToMain =
       load: number;
       /** COUNT-IN: beats still to go before the music starts (0 = none). */
       countIn: number;
+      /** FX returns the guard tamed since the last report (bit k = FX k + 1; 0 = none). */
+      tamed?: number;
     }
   | { type: 'pong'; id: number }
   | {

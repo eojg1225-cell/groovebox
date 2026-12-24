@@ -66,7 +66,7 @@ import { syncSlots } from '../storage/slotSync';
 import { exportProjects, importProjects } from '../storage/backupFile';
 import { isApp } from '../storage/native';
 import { AudioTest } from './audioTest';
-import { CHAIN_SETTING, CLICK_LEVELS, COUNT_INS, HOLD_PATTERNS, HOLD_RESETS, HOLD_TIMES, KNOB_SPEEDS, METRONOMES, TOUCH_DELAYS, deviceSettings, saveDeviceSettings } from '../storage/settings';
+import { CHAIN_SETTING, CLICK_LEVELS, COUNT_INS, HOLD_PATTERNS, HOLD_RESETS, HOLD_TIMES, KNOB_SPEEDS, METRONOMES, SAFE_LEVELS, TOUCH_DELAYS, deviceSettings, saveDeviceSettings } from '../storage/settings';
 import { DEFAULT_ROLL_RATE, ROLL_DIVS } from '../instruments/drumSpecs';
 import { macroIds, timbreName } from '../instruments/macros';
 import { applyTrim, hiddenSound, trimFor } from '../instruments/trims';
@@ -566,6 +566,7 @@ export class App {
   private lookShown = '';
   /** The click setting last sent to the engine. */
   private clickSent = '';
+  private safeSent = 0;
   private transitionsSent = '';
 
   constructor(
@@ -619,6 +620,8 @@ export class App {
       this.message = `COUNT-IN ${s.countIn}`;
       this.messageUntil = this.statusAt + 200;
     }
+    // An FX return ran away and the guard turned it down (native/src/fx/guard.rs).
+    if (s.tamed) this.flash(s.tamed & 1 ? 'FX 1 RUNAWAY: TAMED' : 'FX 2 RUNAWAY: TAMED');
   }
 
   /** The project as last saved (see `saved`). */
@@ -702,9 +705,20 @@ export class App {
   private syncClick(): void {
     const msg = this.clickMessage();
     const key = `${msg.on}:${msg.level}`;
-    if (key === this.clickSent) return;
-    this.clickSent = key;
-    this.send(msg);
+    if (key !== this.clickSent) {
+      this.clickSent = key;
+      this.send(msg);
+    }
+    const safe = this.safeMessage();
+    if (safe.db !== this.safeSent) {
+      this.safeSent = safe.db;
+      this.send(safe);
+    }
+  }
+
+  /** SAFE LEVEL (GLOBAL SETTINGS, the device's): the master's ceiling and loudness held lower. */
+  private safeMessage(): Extract<MainToWorklet, { type: 'setSafeLevel' }> {
+    return { type: 'setSafeLevel', db: SAFE_LEVELS[deviceSettings.safeLevel].db };
   }
 
   /** Messages that bring a freshly started engine in line with the UI. */
@@ -714,6 +728,7 @@ export class App {
       ...this.muteMessages(),
       { type: 'transport', playing: this.playing, gen: this.transportGen },
       this.clickMessage(),
+      this.safeMessage(),
       ...this.transitionMessages(),
     ];
   }
@@ -4091,6 +4106,7 @@ export class App {
         device('GLIDE CURVE', 'glideCurve', GLIDE_CURVES),
         device('AUTO-FILL', 'autoFill', AUTO_FILL_NAMES),
         device('AUTO-FILL TRACKS', 'autoFillTracks', AUTO_FILL_TRACKS),
+        device('SAFE LEVEL', 'safeLevel', SAFE_LEVELS.map((v) => v.name)),
         { label: 'FX ROUTING', open: () => this.openPage('globalRouting') },
         // The Android app: the native audio path beside the WebView's (ui/audioTest.ts).
         ...(isApp() ? [{ label: 'NATIVE AUDIO TEST', open: () => this.openPage('audioTest') }] : []),

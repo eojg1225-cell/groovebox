@@ -15,6 +15,7 @@
 
 use super::compressor::Compressor;
 use super::units::{DelayFx, DriveFx, ModFx, Unit, VerbFx, FX_BLOCK};
+use crate::fx::guard::ReturnGuard;
 use crate::dsp::Svf;
 use crate::js;
 use crate::params::to_value;
@@ -155,6 +156,13 @@ pub struct FxBus {
     wet_l: [f32; FX_BLOCK],
     wet_r: [f32; FX_BLOCK],
     ret_l: [f32; FX_BLOCK],
+    /// GLITCH inserts' output (the tracks' own sound, effected or passing): kept out of the guard.
+    ins_l: [f32; FX_BLOCK],
+    ins_r: [f32; FX_BLOCK],
+    /// The power going into the send slots, per sample (the loudest slot input): the guard's reference.
+    in_pow: [f64; FX_BLOCK],
+    /// The send returns' safety: a ceiling and a runaway duck (guard.rs).
+    guard: ReturnGuard,
     ret_r: [f32; FX_BLOCK],
     fade_frames: f64,
     switch_step: f64,
@@ -196,6 +204,10 @@ impl FxBus {
             wet_l: [0.0; FX_BLOCK],
             wet_r: [0.0; FX_BLOCK],
             ret_l: [0.0; FX_BLOCK],
+            ins_l: [0.0; FX_BLOCK],
+            ins_r: [0.0; FX_BLOCK],
+            in_pow: [0.0; FX_BLOCK],
+            guard: ReturnGuard::new(sample_rate),
             ret_r: [0.0; FX_BLOCK],
             fade_frames: FADE_SECONDS * sample_rate,
             switch_step: 1.0 / (SWITCH_SECONDS * sample_rate),
@@ -499,12 +511,26 @@ impl FxBus {
         }
         self.ret_l[..n].fill(0.0);
         self.ret_r[..n].fill(0.0);
+        self.ins_l[..n].fill(0.0);
+        self.ins_r[..n].fill(0.0);
+        self.in_pow[..n].fill(0.0);
         let mut any = false;
+        let mut inserts = false;
         for s in &mut self.slots {
             if !s.running {
                 continue;
             }
             any = true;
+            inserts |= s.insert;
+            if !s.insert {
+                for i in 0..n {
+                    let (a, b) = (in_l[s.input][i] as f64, in_r[s.input][i] as f64);
+                    let p = 0.5 * (a * a + b * b);
+                    if p > self.in_pow[i] {
+                        self.in_pow[i] = p;
+                    }
+                }
+            }
             s.units[s.family].render(&in_l[s.input][..n], &in_r[s.input][..n], &mut self.wet_l, &mut self.wet_r, n);
             for i in 0..n {
                 if s.pending_type >= 0 {
@@ -519,12 +545,15 @@ impl FxBus {
                     s.switch_gain = (s.switch_gain + self.switch_step).min(1.0);
                 }
                 let g = s.vol.next() * s.switch_gain;
-                js::add_f32(&mut self.ret_l[i], self.wet_l[i] as f64 * g);
-                js::add_f32(&mut self.ret_r[i], self.wet_r[i] as f64 * g);
                 if s.insert {
                     // An insert: its input passes at 1 - MIX (the engine took it off the dry path).
-                    js::add_f32(&mut self.ret_l[i], in_l[s.input][i] as f64 * (1.0 - g));
-                    js::add_f32(&mut self.ret_r[i], in_r[s.input][i] as f64 * (1.0 - g));
+                    js::add_f32(&mut self.ins_l[i], self.wet_l[i] as f64 * g);
+                    js::add_f32(&mut self.ins_r[i], self.wet_r[i] as f64 * g);
+                    js::add_f32(&mut self.ins_l[i], in_l[s.input][i] as f64 * (1.0 - g));
+                    js::add_f32(&mut self.ins_r[i], in_r[s.input][i] as f64 * (1.0 - g));
+                } else {
+                    js::add_f32(&mut self.ret_l[i], self.wet_l[i] as f64 * g);
+                    js::add_f32(&mut self.ret_r[i], self.wet_r[i] as f64 * g);
                 }
             }
             if s.fade_left > 0.0 {
@@ -537,6 +566,9 @@ impl FxBus {
         if any && !self.drums {
             self.tone(&in_l[SIDE][..n], &in_r[SIDE][..n], n);
         }
+        if any {
+            self.guard.process(&mut self.ret_l[..n], &mut self.ret_r[..n], &self.in_pow[..n]);
+        }
         let mut out = 0.0f64;
         for i in 0..n {
             js::add_f32(&mut out_l[i], self.ret_l[i] as f64);
@@ -544,6 +576,16 @@ impl FxBus {
             let a = (self.ret_l[i] as f64).abs() + (self.ret_r[i] as f64).abs();
             if a > out {
                 out = a;
+            }
+        }
+        if inserts {
+            for i in 0..n {
+                js::add_f32(&mut out_l[i], self.ins_l[i] as f64);
+                js::add_f32(&mut out_r[i], self.ins_r[i] as f64);
+                let a = (self.ins_l[i] as f64).abs() + (self.ins_r[i] as f64).abs();
+                if a > out {
+                    out = a;
+                }
             }
         }
         if peak <= QUIET_LEVEL && out <= QUIET_LEVEL {
@@ -642,5 +684,12 @@ impl FxBus {
         if self.follow < 1e-9 {
             self.follow = 0.0;
         }
+    }
+}
+
+impl FxBus {
+    /// Whether the guard tamed a runaway since the last call (the status report's `tamed`).
+    pub fn take_tamed(&mut self) -> bool {
+        std::mem::take(&mut self.guard.tamed)
     }
 }
